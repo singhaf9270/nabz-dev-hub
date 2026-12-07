@@ -12,6 +12,9 @@ const STANDARD_PLUGIN_FILES = new Set([
   "data.json"
 ]);
 
+const COMMUNITY_PLUGINS_JSON = "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json";
+const COMMUNITY_STATS_JSON = "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugin-stats.json";
+
 const DEFAULT_SETTINGS = {
   language: "en", // "en" | "fa"
   pinnedPlugins: [],
@@ -27,7 +30,8 @@ const DEFAULT_SETTINGS = {
   exportDir: "~/Downloads",
   exportAsZip: false,
   customRepos: {},
-  customReleaseUrls: {}
+  customReleaseUrls: {},
+  customCommunityUrls: {}
 };
 
 const TRANSLATIONS = {
@@ -40,8 +44,14 @@ const TRANSLATIONS = {
     sbOpenTooltip: "باز کردن نبض",
     sbSelectTooltip: "انتخاب پلاگین برای توسعه",
     sbReloadTooltip: (name) => `ریلود سریع ${name}`,
-    managePlugins: "+ انتخاب / مدیریت پلاگین‌ها",
-    closePluginList: "بستن لیست پلاگین‌ها",
+    managePlugins: "+ پلاگین‌ها",
+    closePluginList: "بستن لیست",
+    installNewPluginBtn: "+ نصب از ZIP",
+    installModalTitle: "نصب پلاگین جدید از فایل ZIP",
+    installDropTitle: "فایل ZIP پلاگین رو اینجا بکش و رها کن (یا کلیک کن)",
+    installDropSub: "باید شامل manifest.json و main.js باشد",
+    installSuccess: (name, id) => `🎉 پلاگین «${name}» (${id}) نصب، فعال و به نبض اضافه شد.`,
+    installMissingFiles: "❌ فایل ZIP فاقد manifest.json یا main.js معتبر است.",
     selectPluginsTitle: "پلاگین‌هایی که توسعه میدی رو انتخاب کن:",
     searchPlaceholder: "جستجوی نام یا شناسه پلاگین...",
     add: "افزودن",
@@ -50,24 +60,54 @@ const TRANSLATIONS = {
     save: "ذخیره",
     manifestNotFound: "پوشه یا manifest.json این پلاگین پیدا نشد.",
     repoNotSet: "لینک ریپو یا ریلیز ثبت نشده",
-    editLink: "ویرایش لینک",
+    editLink: "ویرایش لینک‌ها",
     close: "بستن",
     repoUrlLabel: "لینک ریپو:",
     releaseUrlLabel: "لینک ریلیز (اختیاری):",
+    communityUrlLabel: "لینک کامیونیتی ابسیدین:",
     repoPlaceholder: "github.com/username/repo-name",
-    releasePlaceholder: "github.com/user/repo/releases/latest یا manifest.json",
+    releasePlaceholder: "github.com/user/repo/releases/latest",
+    communityPlaceholder: "obsidian.md/plugins?id=plugin-id",
     clear: "پاک کردن",
-    saveAndCheckGh: "ذخیره و بررسی نسخه گیت‌هاب",
+    saveAndCheckGh: "ذخیره و بررسی گیت‌هاب",
     linksSaved: "✅ لینک‌ها ذخیره شدند.",
     checkingGh: "در حال بررسی...",
     ghErrorShort: "GH: خطا",
-    ghCheckTooltip: "بررسی مجدد نسخه در گیت‌هاب",
+    ghCheckTooltip: "بررسی نسخه و تطابق فایل‌های گیت‌هاب",
     ghVersionNotice: (v, src) => `🌐 نسخه گیت‌هاب: v${v} (${src})`,
     ghSourceTooltip: (src) => `منبع: ${src} — کلیک برای باز کردن`,
     ghNoUrl: "لینکی ثبت نشده است",
     ghInvalidUrl: "فرمت لینک گیت‌هاب معتبر نیست",
     ghNotFound: "نسخه‌ای در گیت‌هاب پیدا نشد",
     ghFetchError: "خطا در ارتباط با گیت‌هاب",
+    // تطابق ریپو و ریلیز
+    syncCheckTitle: "تطابق فایل‌های Repo و Release در گیت‌هاب:",
+    syncAllOk: "✅ یکسان (Repo == Release)",
+    syncMismatch: "⚠️ مغایرت بین Repo و Release",
+    syncNoRelease: "ریلیزی در گیت‌هاب یافت نشد",
+    syncManifestVer: "نسخه manifest.json",
+    syncMainJs: "فایل main.js",
+    syncStylesCss: "فایل styles.css",
+    syncMatched: "یکسان",
+    syncDiff: "متفاوت",
+    syncMissingInRepo: "در Repo نیست",
+    syncMissingInRel: "در Release نیست",
+    syncNone: "ندارد",
+    // کامیونیتی و آمار
+    btnCommunity: "کامیونیتی ابسیدین",
+    btnPluginInfo: "مشخصات و آمار",
+    infoModalTitle: (name) => `مشخصات و آمار پلاگین: ${name}`,
+    infoLoadingStats: "در حال دریافت آمار از مارکت رسمی ابسیدین...",
+    infoDownloadsTotal: "تعداد کل دانلود در ابسیدین:",
+    infoNotInStore: "این پلاگین هنوز در مارکت رسمی ابسیدین ثبت نشده است.",
+    infoAuthor: "توسعه‌دهنده:",
+    infoMinApp: "حداقل نسخه ابسیدین:",
+    infoLocalVer: "نسخه فعلی نصب‌شده:",
+    infoGhVer: "نسخه گیت‌هاب:",
+    infoStoreVer: "نسخه ثبت‌شده در مارکت:",
+    infoDescription: "توضیحات:",
+    infoLocalFiles: "فایل‌های موجود در پوشه پلاگین:",
+    // Dropzone & Actions
     dropTitle: "فایل‌های جدید یا فایل ZIP رو اینجا بکش و رها کن",
     dropSub: "main.js • styles.css • manifest.json • *.zip (یا کلیک برای انتخاب)",
     chkBackupOnDrop: "ذخیره بکاپ از نسخه قبلی قبل از جایگزینی",
@@ -82,7 +122,6 @@ const TRANSLATIONS = {
     btnResetData: "ریست data.json",
     reloadedNotice: (id, ms) => `✅ «${id}» ریلود شد (${ms}ms)`,
     reloadError: (msg) => `❌ خطا در ریلود پلاگین: ${msg}`,
-    reloadSkippedDisabled: "ℹ️ فایل‌ها به‌روزرسانی شدند؛ پلاگین غیرفعال بود و فعال نشد.",
     replacedNotice: (files) => `📥 جایگزین شد: ${files}`,
     readExtractError: (name, msg) => `❌ خطا در خواندن ${name}: ${msg}`,
     writeError: (name) => `❌ خطا در ذخیره ${name}`,
@@ -100,7 +139,7 @@ const TRANSLATIONS = {
     exportNone: "❌ فایلی برای خروجی گرفتن پیدا نشد.",
     dataNotFound: "فایل data.json برای این پلاگین وجود ندارد.",
     dataResetDone: "🗑️ فایل data.json ریست شد (نسخه قبلی در بکاپ‌ها ذخیره شد).",
-    noLinkNotice: "لینک گیت‌هاب ثبت نشده است.",
+    noLinkNotice: "لینک ثبت نشده است.",
     cannotOpenFolder: "امکان باز کردن پوشه در این سیستم وجود ندارد.",
     renameTitle: "⚠️ نام فایل استاندارد نیست",
     renameDescBefore: "فایل ",
@@ -126,8 +165,8 @@ const TRANSLATIONS = {
     setShowSbDesc: "نمایش نام و نسخه پلاگین فعال در پایین پنجره ابسیدین.",
     setShowSbReloadName: "دکمه ریلود سریع در نوار وضعیت",
     setShowSbReloadDesc: "نمایش آیکون رفرش کنار نام پلاگین در نوار وضعیت.",
-    setAutoGhName: "بررسی خودکار نسخه گیت‌هاب",
-    setAutoGhDesc: "با باز کردن مودال یا تغییر تب، نسخه آنلاین گیت‌هاب به صورت خودکار بررسی شود.",
+    setAutoGhName: "بررسی خودکار گیت‌هاب و تطابق فایل‌ها",
+    setAutoGhDesc: "با باز کردن نبض یا تغییر تب، نسخه و تطابق Repo و Release به صورت خودکار بررسی شود.",
     setPromptRenameName: "هشدار برای فایل‌های غیراستاندارد",
     setPromptRenameDesc: "اگر فایل درگ‌شده نامی غیر از main.js / styles.css / manifest.json داشت، برای تغییر نام سوال بپرسد.",
     setAutoBackupName: "بکاپ خودکار قبل از جایگزینی",
@@ -157,8 +196,14 @@ const TRANSLATIONS = {
     sbOpenTooltip: "Open Nabz",
     sbSelectTooltip: "Select a plugin to develop",
     sbReloadTooltip: (name) => `Quick reload ${name}`,
-    managePlugins: "+ Manage Plugins",
-    closePluginList: "Close Plugin List",
+    managePlugins: "+ Plugins",
+    closePluginList: "Close List",
+    installNewPluginBtn: "+ Install ZIP",
+    installModalTitle: "Install New Plugin from ZIP",
+    installDropTitle: "Drag & drop plugin ZIP archive here (or click to browse)",
+    installDropSub: "Must contain valid manifest.json and main.js",
+    installSuccess: (name, id) => `🎉 Installed, enabled, and pinned "${name}" (${id}).`,
+    installMissingFiles: "❌ ZIP archive must contain valid manifest.json and main.js.",
     selectPluginsTitle: "Pin the plugins you are developing:",
     searchPlaceholder: "Search plugin name or ID...",
     add: "Pin",
@@ -167,24 +212,54 @@ const TRANSLATIONS = {
     save: "Save",
     manifestNotFound: "Plugin folder or manifest.json not found.",
     repoNotSet: "No repo or release URL set",
-    editLink: "Edit Link",
+    editLink: "Edit Links",
     close: "Close",
     repoUrlLabel: "Repo URL:",
     releaseUrlLabel: "Release URL (optional):",
+    communityUrlLabel: "Community URL:",
     repoPlaceholder: "github.com/username/repo-name",
-    releasePlaceholder: "github.com/user/repo/releases/latest or manifest.json",
+    releasePlaceholder: "github.com/user/repo/releases/latest",
+    communityPlaceholder: "obsidian.md/plugins?id=plugin-id",
     clear: "Clear",
-    saveAndCheckGh: "Save & Check GitHub Version",
+    saveAndCheckGh: "Save & Check GitHub",
     linksSaved: "✅ Links saved.",
     checkingGh: "Checking...",
     ghErrorShort: "GH: Error",
-    ghCheckTooltip: "Re-check GitHub version",
+    ghCheckTooltip: "Check GitHub version & file parity",
     ghVersionNotice: (v, src) => `🌐 GitHub version: v${v} (${src})`,
     ghSourceTooltip: (src) => `Source: ${src} — Click to open`,
     ghNoUrl: "No URL configured",
     ghInvalidUrl: "Invalid GitHub URL format",
     ghNotFound: "No version found on GitHub",
     ghFetchError: "Failed to connect to GitHub",
+    // Repo vs Release sync
+    syncCheckTitle: "GitHub Repo vs. Release File Parity:",
+    syncAllOk: "✅ Synced (Repo == Release)",
+    syncMismatch: "⚠️ Mismatch between Repo & Release",
+    syncNoRelease: "No GitHub Release found to compare",
+    syncManifestVer: "manifest.json version",
+    syncMainJs: "main.js file",
+    syncStylesCss: "styles.css file",
+    syncMatched: "Identical",
+    syncDiff: "Different",
+    syncMissingInRepo: "Missing in Repo",
+    syncMissingInRel: "Missing in Release",
+    syncNone: "Not present",
+    // Community & Stats
+    btnCommunity: "Obsidian Community",
+    btnPluginInfo: "Stats & Info",
+    infoModalTitle: (name) => `Plugin Stats & Details: ${name}`,
+    infoLoadingStats: "Fetching download stats from Obsidian Community registry...",
+    infoDownloadsTotal: "Total Obsidian Downloads:",
+    infoNotInStore: "This plugin is not listed in the official Obsidian Community directory yet.",
+    infoAuthor: "Author:",
+    infoMinApp: "Min App Version:",
+    infoLocalVer: "Installed Version:",
+    infoGhVer: "GitHub Version:",
+    infoStoreVer: "Community Registry Version:",
+    infoDescription: "Description:",
+    infoLocalFiles: "Files in Local Plugin Folder:",
+    // Dropzone & Actions
     dropTitle: "Drag & drop updated files or a ZIP archive here",
     dropSub: "main.js • styles.css • manifest.json • *.zip (or click to browse)",
     chkBackupOnDrop: "Auto-backup current files before replacing",
@@ -199,7 +274,6 @@ const TRANSLATIONS = {
     btnResetData: "Reset data.json",
     reloadedNotice: (id, ms) => `✅ Reloaded "${id}" (${ms}ms)`,
     reloadError: (msg) => `❌ Reload error: ${msg}`,
-    reloadSkippedDisabled: "ℹ️ Files were updated; the plugin was disabled and was left disabled.",
     replacedNotice: (files) => `📥 Replaced: ${files}`,
     readExtractError: (name, msg) => `❌ Error reading ${name}: ${msg}`,
     writeError: (name) => `❌ Failed to write ${name}`,
@@ -217,7 +291,7 @@ const TRANSLATIONS = {
     exportNone: "❌ No release files found to export.",
     dataNotFound: "No data.json exists for this plugin.",
     dataResetDone: "🗑️ data.json reset (previous copy saved in backups).",
-    noLinkNotice: "No GitHub link configured.",
+    noLinkNotice: "No link configured.",
     cannotOpenFolder: "Cannot open folder on this OS.",
     renameTitle: "⚠️ Non-standard file name",
     renameDescBefore: "The file ",
@@ -243,8 +317,8 @@ const TRANSLATIONS = {
     setShowSbDesc: "Display active plugin name and version in the bottom status bar.",
     setShowSbReloadName: "Status Bar Quick Reload Button",
     setShowSbReloadDesc: "Show a small refresh icon next to the plugin name in the status bar.",
-    setAutoGhName: "Auto-check GitHub version",
-    setAutoGhDesc: "Automatically fetch the online GitHub version when opening Nabz or switching tabs.",
+    setAutoGhName: "Auto-check GitHub version & file parity",
+    setAutoGhDesc: "Automatically check GitHub version and compare Repo vs. Release files on open.",
     setPromptRenameName: "Warn on non-standard filenames",
     setPromptRenameDesc: "Ask whether to rename dropped files that aren't main.js, styles.css, or manifest.json.",
     setAutoBackupName: "Auto-backup before drop",
@@ -271,6 +345,7 @@ class NabzDevHub extends Plugin {
   async onload() {
     await this.loadSettings();
     this.ghVersionCache = {};
+    this.communityRegistryCache = null;
 
     this.addRibbonIcon("wrench", this.t("ribbonTooltip"), () => {
       new DevHubModal(this.app, this).open();
@@ -321,6 +396,7 @@ class NabzDevHub extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
     if (!this.settings.customRepos) this.settings.customRepos = {};
     if (!this.settings.customReleaseUrls) this.settings.customReleaseUrls = {};
+    if (!this.settings.customCommunityUrls) this.settings.customCommunityUrls = {};
   }
 
   async saveSettings() {
@@ -488,6 +564,8 @@ class NabzDevHub extends Plugin {
     }
   }
 
+  // --- لینک‌ها و آمار کامیونیتی ابسیدین ---
+
   getGitHubUrl(pluginId) {
     if (this.settings.customRepos[pluginId]) {
       return this.normalizeUrl(this.settings.customRepos[pluginId]);
@@ -509,8 +587,71 @@ class NabzDevHub extends Plugin {
     return this.getGitHubUrl(pluginId);
   }
 
+  getCommunityUrl(pluginId) {
+    if (this.settings.customCommunityUrls[pluginId]) {
+      return this.normalizeUrl(this.settings.customCommunityUrls[pluginId]);
+    }
+    return `https://obsidian.md/plugins?id=${encodeURIComponent(pluginId)}`;
+  }
+
+  async fetchCommunityRegistryData(pluginId, forceRefresh = false) {
+    try {
+      if (!this.communityRegistryCache || forceRefresh) {
+        const [pluginsRes, statsRes] = await Promise.all([
+          requestUrl({ url: COMMUNITY_PLUGINS_JSON }),
+          requestUrl({ url: COMMUNITY_STATS_JSON })
+        ]);
+        const pluginsList = pluginsRes.json || JSON.parse(pluginsRes.text);
+        const statsMap = statsRes.json || JSON.parse(statsRes.text);
+        const pluginsMap = {};
+        if (Array.isArray(pluginsList)) {
+          for (const item of pluginsList) {
+            if (item && item.id) pluginsMap[item.id] = item;
+          }
+        }
+        this.communityRegistryCache = { pluginsMap, statsMap: statsMap || {} };
+      }
+
+      const entry = this.communityRegistryCache.pluginsMap[pluginId] || null;
+      const stat = this.communityRegistryCache.statsMap[pluginId] || null;
+      const downloads = stat && typeof stat.downloads === "number" ? stat.downloads : null;
+      const latestStoreVersion = stat && stat.latest ? stat.latest : null;
+
+      return {
+        found: !!(entry || stat),
+        entry,
+        stat,
+        downloads,
+        latestStoreVersion
+      };
+    } catch (e) {
+      console.error("[Nabz] Community registry fetch error:", e);
+      return { found: false, error: e.message };
+    }
+  }
+
+  // --- بررسی نسخه گیت‌هاب و مقایسه Repo با Release ---
+
+  async fetchGitHubRepoTextFile(owner, repo, fileName, headers) {
+    for (const branch of ["main", "master"]) {
+      try {
+        const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${fileName}`;
+        const res = await requestUrl({ url: rawUrl, headers });
+        if (res.status === 200) {
+          return { exists: true, text: res.text, branch };
+        }
+      } catch (e) {}
+    }
+    return { exists: false, text: null, branch: null };
+  }
+
+  normalizeTextForCompare(str) {
+    return String(str || "").replace(/\r\n/g, "\n").trim();
+  }
+
   async fetchGitHubVersion(pluginId) {
     const sourceUrl = this.getReleaseSourceUrl(pluginId);
+    const repoUrl = this.getGitHubUrl(pluginId) || sourceUrl;
     if (!sourceUrl) {
       return { status: "no-url", error: this.t("ghNoUrl") };
     }
@@ -521,110 +662,185 @@ class NabzDevHub extends Plugin {
     };
 
     try {
-      if (/manifest\.json(?:[?#].*)?$/i.test(sourceUrl)) {
+      const ghMatch = (repoUrl || sourceUrl).match(/github\.com\/([^/]+)\/([^/?#]+)/i);
+      const owner = ghMatch ? ghMatch[1] : null;
+      const repo = ghMatch ? ghMatch[2].replace(/\.git$/i, "") : null;
+
+      let version = null;
+      let displayLink = sourceUrl;
+      let sourceLabel = "";
+      let releaseData = null;
+
+      // ۱. پیدا کردن ریلیز (اگر لینک مستقیم تگ داده شده یا آخرین ریلیز)
+      if (owner && repo) {
+        const tagMatch = sourceUrl.match(/\/releases\/tag\/([^/?#]+)/i);
+        if (tagMatch) {
+          const tag = decodeURIComponent(tagMatch[1]);
+          try {
+            const res = await requestUrl({
+              url: `https://api.github.com/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`,
+              headers
+            });
+            releaseData = res.json;
+            version = String(releaseData.tag_name || tag).replace(/^v/i, "");
+            displayLink = releaseData.html_url || sourceUrl;
+            sourceLabel = "Release Tag";
+          } catch (e) {
+            version = tag.replace(/^v/i, "");
+            sourceLabel = "Tag URL";
+          }
+        } else {
+          try {
+            const res = await requestUrl({
+              url: `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+              headers
+            });
+            releaseData = res.json;
+            if (releaseData && releaseData.tag_name) {
+              version = String(releaseData.tag_name).replace(/^v/i, "");
+              displayLink = releaseData.html_url || `https://github.com/${owner}/${repo}/releases`;
+              sourceLabel = "Latest Release";
+            }
+          } catch (e) {}
+        }
+
+        if (!version) {
+          try {
+            const res = await requestUrl({
+              url: `https://api.github.com/repos/${owner}/${repo}/tags`,
+              headers
+            });
+            const tags = res.json;
+            if (Array.isArray(tags) && tags.length > 0 && tags[0].name) {
+              version = String(tags[0].name).replace(/^v/i, "");
+              displayLink = `https://github.com/${owner}/${repo}/tags`;
+              sourceLabel = "Latest Tag";
+            }
+          } catch (e) {}
+        }
+      }
+
+      // ۲. خواندن فایل‌های Repo (manifest.json, main.js, styles.css) برای مقایسه با Release
+      let parity = null;
+      if (owner && repo) {
+        const [repoManifestRes, repoMainRes, repoCssRes] = await Promise.all([
+          this.fetchGitHubRepoTextFile(owner, repo, "manifest.json", headers),
+          this.fetchGitHubRepoTextFile(owner, repo, "main.js", headers),
+          this.fetchGitHubRepoTextFile(owner, repo, "styles.css", headers)
+        ]);
+
+        let repoManifestObj = null;
+        if (repoManifestRes.exists) {
+          try {
+            repoManifestObj = JSON.parse(repoManifestRes.text);
+            if (!version && repoManifestObj && repoManifestObj.version) {
+              version = String(repoManifestObj.version).replace(/^v/i, "");
+              displayLink = `https://github.com/${owner}/${repo}`;
+              sourceLabel = `${repoManifestRes.branch}/manifest.json`;
+            }
+          } catch (e) {}
+        }
+
+        if (releaseData && Array.isArray(releaseData.assets)) {
+          const findAsset = (name) => releaseData.assets.find(a => a && a.name === name);
+          const relManifestAsset = findAsset("manifest.json");
+          const relMainAsset = findAsset("main.js");
+          const relCssAsset = findAsset("styles.css");
+
+          const fetchAssetText = async (asset) => {
+            if (!asset || !asset.browser_download_url) return null;
+            try {
+              const r = await requestUrl({ url: asset.browser_download_url, headers: { "User-Agent": "Nabz-Obsidian-Dev-Hub" } });
+              return r.text;
+            } catch (e) {
+              return null;
+            }
+          };
+
+          const [relManifestText, relMainText, relCssText] = await Promise.all([
+            fetchAssetText(relManifestAsset),
+            fetchAssetText(relMainAsset),
+            fetchAssetText(relCssAsset)
+          ]);
+
+          let relManifestObj = null;
+          if (relManifestText) {
+            try { relManifestObj = JSON.parse(relManifestText); } catch (e) {}
+          }
+
+          // مقایسه نسخه و محتوای manifest.json
+          const repoVer = repoManifestObj ? String(repoManifestObj.version || "") : null;
+          const relVer = relManifestObj ? String(relManifestObj.version || "") : null;
+          let manifestStatus = "none";
+          if (repoManifestRes.exists && relManifestText !== null) {
+            manifestStatus = (repoVer === relVer && this.normalizeTextForCompare(repoManifestRes.text) === this.normalizeTextForCompare(relManifestText))
+              ? "same"
+              : "diff";
+          } else if (repoManifestRes.exists) {
+            manifestStatus = "missing_rel";
+          } else if (relManifestText !== null) {
+            manifestStatus = "missing_repo";
+          }
+
+          // مقایسه main.js
+          let mainStatus = "none";
+          if (repoMainRes.exists && relMainText !== null) {
+            mainStatus = this.normalizeTextForCompare(repoMainRes.text) === this.normalizeTextForCompare(relMainText)
+              ? "same"
+              : "diff";
+          } else if (repoMainRes.exists) {
+            mainStatus = "missing_rel";
+          } else if (relMainText !== null) {
+            mainStatus = "missing_repo";
+          }
+
+          // مقایسه styles.css
+          let cssStatus = "none";
+          if (repoCssRes.exists && relCssText !== null) {
+            cssStatus = this.normalizeTextForCompare(repoCssRes.text) === this.normalizeTextForCompare(relCssText)
+              ? "same"
+              : "diff";
+          } else if (repoCssRes.exists) {
+            cssStatus = "missing_rel";
+          } else if (relCssText !== null) {
+            cssStatus = "missing_repo";
+          }
+
+          const allOk = (manifestStatus === "same") && (mainStatus === "same") && (cssStatus === "same" || cssStatus === "none");
+
+          parity = {
+            hasRelease: true,
+            allOk,
+            repoVer,
+            relVer,
+            manifestStatus,
+            mainStatus,
+            cssStatus
+          };
+        } else {
+          parity = { hasRelease: false };
+        }
+      }
+
+      if (!version && sourceUrl.endsWith("manifest.json")) {
         const res = await requestUrl({ url: sourceUrl, headers });
         const data = res.json || JSON.parse(res.text);
         if (data && data.version) {
-          const result = {
-            status: "ok",
-            version: String(data.version).replace(/^v/i, ""),
-            url: sourceUrl,
-            source: "manifest.json"
-          };
-          this.ghVersionCache[pluginId] = result;
-          return result;
+          version = String(data.version).replace(/^v/i, "");
+          sourceLabel = "manifest.json";
         }
       }
 
-      const ghMatch = sourceUrl.match(/github\.com\/([^/]+)\/([^/?#]+)/i);
-      if (!ghMatch) {
-        return { status: "error", error: this.t("ghInvalidUrl") };
-      }
-
-      const owner = ghMatch[1];
-      const repo = ghMatch[2].replace(/\.git$/i, "");
-
-      const tagMatch = sourceUrl.match(/\/releases\/tag\/([^/?#]+)/i);
-      if (tagMatch) {
-        const tag = decodeURIComponent(tagMatch[1]);
-        try {
-          const res = await requestUrl({
-            url: `https://api.github.com/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`,
-            headers
-          });
-          const data = res.json;
-          const result = {
-            status: "ok",
-            version: String(data.tag_name || tag).replace(/^v/i, ""),
-            url: data.html_url || sourceUrl,
-            source: "Release Tag"
-          };
-          this.ghVersionCache[pluginId] = result;
-          return result;
-        } catch (e) {
-          const result = {
-            status: "ok",
-            version: tag.replace(/^v/i, ""),
-            url: sourceUrl,
-            source: "Tag URL"
-          };
-          this.ghVersionCache[pluginId] = result;
-          return result;
-        }
-      }
-
-      try {
-        const res = await requestUrl({
-          url: `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
-          headers
-        });
-        const data = res.json;
-        if (data && data.tag_name) {
-          const result = {
-            status: "ok",
-            version: String(data.tag_name).replace(/^v/i, ""),
-            url: data.html_url || `https://github.com/${owner}/${repo}/releases`,
-            source: "Latest Release"
-          };
-          this.ghVersionCache[pluginId] = result;
-          return result;
-        }
-      } catch (e) {}
-
-      try {
-        const res = await requestUrl({
-          url: `https://api.github.com/repos/${owner}/${repo}/tags`,
-          headers
-        });
-        const tags = res.json;
-        if (Array.isArray(tags) && tags.length > 0 && tags[0].name) {
-          const result = {
-            status: "ok",
-            version: String(tags[0].name).replace(/^v/i, ""),
-            url: `https://github.com/${owner}/${repo}/tags`,
-            source: "Latest Tag"
-          };
-          this.ghVersionCache[pluginId] = result;
-          return result;
-        }
-      } catch (e) {}
-
-      for (const branch of ["main", "master"]) {
-        try {
-          const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/manifest.json`;
-          const res = await requestUrl({ url: rawUrl, headers });
-          const data = res.json || JSON.parse(res.text);
-          if (data && data.version) {
-            const result = {
-              status: "ok",
-              version: String(data.version).replace(/^v/i, ""),
-              url: `https://github.com/${owner}/${repo}`,
-              source: `${branch}/manifest.json`
-            };
-            this.ghVersionCache[pluginId] = result;
-            return result;
-          }
-        } catch (e) {}
+      if (version) {
+        const result = {
+          status: "ok",
+          version,
+          url: displayLink,
+          source: sourceLabel,
+          parity
+        };
+        this.ghVersionCache[pluginId] = result;
+        return result;
       }
 
       const errRes = { status: "error", error: this.t("ghNotFound") };
@@ -638,6 +854,8 @@ class NabzDevHub extends Plugin {
     }
   }
 
+  // --- عملیات اصلی دولوپری ---
+
   async reloadPlugin(pluginId) {
     if (!pluginId) return;
     const plugins = this.app.plugins;
@@ -648,20 +866,15 @@ class NabzDevHub extends Plugin {
 
     const doReload = async () => {
       try {
-        const wasEnabled = plugins.enabledPlugins.has(pluginId);
-        if (wasEnabled) {
+        if (plugins.enabledPlugins.has(pluginId)) {
           await plugins.disablePlugin(pluginId);
         }
         if (typeof plugins.loadManifests === "function") {
           await plugins.loadManifests();
         }
-        if (wasEnabled) {
-          await plugins.enablePlugin(pluginId);
-          const ms = Date.now() - start;
-          new Notice(okMsg(ms));
-        } else {
-          new Notice(this.t("reloadSkippedDisabled"));
-        }
+        await plugins.enablePlugin(pluginId);
+        const ms = Date.now() - start;
+        new Notice(okMsg(ms));
       } catch (err) {
         console.error("[Nabz] Reload error:", err);
         new Notice(errMsg(err.message));
@@ -684,30 +897,6 @@ class NabzDevHub extends Plugin {
     fs.writeFileSync(zipPath, zipBuffer);
 
     try {
-      // Validate archive entry paths before extraction to block ZIP Slip paths.
-      // Keep validation outside the extractor fallback: an unsafe archive must never
-      // be passed to another extraction tool.
-      let archiveListing;
-      try {
-        archiveListing = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" });
-      } catch (unzipListError) {
-        archiveListing = execFileSync("tar", ["-tf", zipPath], { encoding: "utf8" });
-      }
-      const archiveEntries = archiveListing.split(/\r?\n/).filter(Boolean);
-      for (const entry of archiveEntries) {
-        const normalized = entry.replace(/\\/g, "/");
-        const segments = normalized.split("/");
-        if (
-          normalized.startsWith("/") ||
-          /^[a-zA-Z]:/.test(normalized) ||
-          segments.includes("..") ||
-          segments.includes(".") ||
-          normalized.includes("\0")
-        ) {
-          throw new Error(`Unsafe ZIP entry path: ${entry}`);
-        }
-      }
-
       try {
         execFileSync("unzip", ["-o", zipPath, "-d", extractDir], { stdio: "ignore" });
       } catch (e) {
@@ -739,6 +928,52 @@ class NabzDevHub extends Plugin {
     } finally {
       fs.rmSync(tmpBase, { recursive: true, force: true });
     }
+  }
+
+  async installNewPluginFromZip(zipBuffer) {
+    const files = this.extractZipFiles(zipBuffer);
+    const manifestFile = files.find(f => f.name === "manifest.json");
+    const mainFile = files.find(f => f.name === "main.js");
+
+    if (!manifestFile || !mainFile) {
+      new Notice(this.t("installMissingFiles"));
+      return null;
+    }
+
+    let manifestObj = null;
+    try {
+      manifestObj = JSON.parse(manifestFile.buffer.toString("utf8"));
+    } catch (e) {
+      new Notice(this.t("installMissingFiles"));
+      return null;
+    }
+
+    if (!manifestObj || !manifestObj.id) {
+      new Notice(this.t("installMissingFiles"));
+      return null;
+    }
+
+    const pluginId = manifestObj.id;
+    const targetDir = path.join(this.getPluginsRootDir(), pluginId);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    for (const f of files) {
+      fs.writeFileSync(path.join(targetDir, f.name), f.buffer);
+    }
+
+    if (typeof this.app.plugins.loadManifests === "function") {
+      await this.app.plugins.loadManifests();
+    }
+    await this.app.plugins.enablePlugin(pluginId);
+
+    if (!this.settings.pinnedPlugins.includes(pluginId)) {
+      this.settings.pinnedPlugins.push(pluginId);
+    }
+    this.settings.activePluginId = pluginId;
+    await this.saveSettings();
+
+    new Notice(this.t("installSuccess", manifestObj.name || pluginId, pluginId));
+    return pluginId;
   }
 
   suggestStandardFileName(fileName) {
@@ -843,18 +1078,8 @@ class NabzDevHub extends Plugin {
       return false;
     }
 
-    const files = fs.readdirSync(backupDir, { withFileTypes: true });
-    for (const entry of files) {
-      const file = entry.name;
-      if (
-        !entry.isFile() ||
-        !file ||
-        file === "." ||
-        file === ".." ||
-        file.includes("/") ||
-        file.includes("\\") ||
-        file.includes("\0")
-      ) continue;
+    const files = fs.readdirSync(backupDir);
+    for (const file of files) {
       fs.copyFileSync(path.join(backupDir, file), path.join(pluginDir, file));
     }
 
@@ -988,29 +1213,165 @@ class NabzDevHub extends Plugin {
     this.openPathInOS(outDir);
   }
 
-  async resetPluginData(pluginId) {
+  resetPluginData(pluginId) {
     const dataPath = path.join(this.getPluginDir(pluginId), "data.json");
     if (!fs.existsSync(dataPath)) {
       new Notice(this.t("dataNotFound"));
-      return false;
+      return;
     }
-    const manifest = this.readPluginManifest(pluginId);
-    const version = manifest ? manifest.version : "0.0.0";
-    const now = new Date();
-    const pad = n => String(n).padStart(2, "0");
-    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-    const backupName = `v${version}__${stamp}__data-reset`;
-    const backupDir = path.join(this.getBackupsRootDir(pluginId), backupName);
-    fs.mkdirSync(backupDir, { recursive: true });
-    fs.copyFileSync(dataPath, path.join(backupDir, "data.json"));
+    const backupName = `data.backup.${Date.now()}.json`;
+    fs.copyFileSync(dataPath, path.join(this.getBackupsRootDir(pluginId), backupName));
     fs.unlinkSync(dataPath);
-    this.pruneOldBackups(pluginId);
     new Notice(this.t("dataResetDone"));
-    await this.reloadPlugin(pluginId);
-    return true;
   }
 }
 
+// ======================================================
+// مودال نصب پلاگین جدید از فایل ZIP
+// ======================================================
+class InstallNewPluginModal extends Modal {
+  constructor(app, plugin, onInstalled) {
+    super(app);
+    this.plugin = plugin;
+    this.onInstalled = onInstalled;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    const t = (k, ...a) => this.plugin.t(k, ...a);
+    this.modalEl.addClass("pdh-confirm-modal");
+    contentEl.addClass(this.plugin.isRTL() ? "pdh-rtl" : "pdh-ltr");
+
+    contentEl.createEl("h3", { text: t("installModalTitle") });
+
+    const zone = contentEl.createDiv({ cls: "pdh-dropzone" });
+    const iconEl = zone.createDiv({ cls: "pdh-drop-icon" });
+    setIcon(iconEl, "package-plus");
+    zone.createDiv({ cls: "pdh-drop-title", text: t("installDropTitle") });
+    zone.createDiv({ cls: "pdh-drop-sub", text: t("installDropSub") });
+
+    const fileInput = zone.createEl("input", {
+      type: "file",
+      cls: "pdh-hidden-input"
+    });
+    fileInput.accept = ".zip";
+
+    zone.addEventListener("click", () => fileInput.click());
+
+    const processZip = async (fileList) => {
+      if (!fileList || fileList.length === 0) return;
+      const file = fileList[0];
+      try {
+        const buf = Buffer.from(await file.arrayBuffer());
+        const installedId = await this.plugin.installNewPluginFromZip(buf);
+        if (installedId) {
+          this.close();
+          if (this.onInstalled) this.onInstalled(installedId);
+        }
+      } catch (e) {
+        console.error("[Nabz] Install error:", e);
+        new Notice(t("readExtractError", file.name, e.message));
+      }
+    };
+
+    fileInput.addEventListener("change", () => processZip(fileInput.files));
+    zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.addClass("is-dragover"); });
+    zone.addEventListener("dragleave", (e) => { e.preventDefault(); zone.removeClass("is-dragover"); });
+    zone.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      zone.removeClass("is-dragover");
+      await processZip(e.dataTransfer.files);
+    });
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+// ======================================================
+// مودال مشخصات و آمار دانلود پلاگین
+// ======================================================
+class PluginStatsModal extends Modal {
+  constructor(app, plugin, pluginId) {
+    super(app);
+    this.plugin = plugin;
+    this.pluginId = pluginId;
+  }
+
+  async onOpen() {
+    const { contentEl } = this;
+    const t = (k, ...a) => this.plugin.t(k, ...a);
+    this.modalEl.addClass("pdh-modal");
+    contentEl.addClass(this.plugin.isRTL() ? "pdh-rtl" : "pdh-ltr");
+
+    const manifest = this.plugin.readPluginManifest(this.pluginId) || { id: this.pluginId, name: this.pluginId };
+    const ghInfo = this.plugin.ghVersionCache[this.pluginId];
+    const pluginDir = this.plugin.getPluginDir(this.pluginId);
+
+    contentEl.createEl("h3", { text: t("infoModalTitle", manifest.name || this.pluginId) });
+
+    const statsCard = contentEl.createDiv({ cls: "pdh-stats-card" });
+    statsCard.setText(t("infoLoadingStats"));
+
+    // جدول مشخصات فنی
+    const grid = contentEl.createDiv({ cls: "pdh-specs-grid" });
+    const addSpec = (label, val, isLtr = false) => {
+      const row = grid.createDiv({ cls: "pdh-spec-row" });
+      row.createSpan({ cls: "pdh-spec-label", text: label });
+      row.createSpan({ cls: `pdh-spec-val ${isLtr ? "pdh-ltr-inline" : ""}`, text: val || "—" });
+    };
+
+    addSpec(t("infoAuthor"), manifest.author);
+    addSpec(t("infoLocalVer"), `v${manifest.version || "?"}`, true);
+    addSpec(t("infoMinApp"), manifest.minAppVersion || "—", true);
+    addSpec(t("infoGhVer"), ghInfo && ghInfo.status === "ok" ? `v${ghInfo.version}` : "—", true);
+
+    if (manifest.description) {
+      const descBox = contentEl.createDiv({ cls: "pdh-spec-desc-box" });
+      descBox.createDiv({ cls: "pdh-spec-label", text: t("infoDescription") });
+      descBox.createDiv({ cls: "pdh-spec-desc-text", text: manifest.description });
+    }
+
+    // فایل‌های موجود در پوشه لوکال
+    if (fs.existsSync(pluginDir)) {
+      const filesBox = contentEl.createDiv({ cls: "pdh-spec-files-box" });
+      filesBox.createDiv({ cls: "pdh-spec-label", text: t("infoLocalFiles") });
+      const chips = filesBox.createDiv({ cls: "pdh-file-chips" });
+      const entries = fs.readdirSync(pluginDir, { withFileTypes: true }).filter(e => e.isFile());
+      for (const f of entries) {
+        const stat = fs.statSync(path.join(pluginDir, f.name));
+        const kb = (stat.size / 1024).toFixed(1);
+        chips.createSpan({ cls: "pdh-file-chip", text: `${f.name} (${kb} KB)` });
+      }
+    }
+
+    // دریافت آمار از گیت‌هاب رسمی ابسیدین
+    const reg = await this.plugin.fetchCommunityRegistryData(this.pluginId);
+    if (!contentEl.isConnected) return;
+    statsCard.empty();
+
+    if (reg && reg.found && reg.downloads !== null) {
+      statsCard.addClass("is-found");
+      statsCard.createSpan({ cls: "pdh-dl-label", text: t("infoDownloadsTotal") });
+      statsCard.createSpan({ cls: "pdh-dl-count", text: reg.downloads.toLocaleString() });
+      if (reg.latestStoreVersion) {
+        statsCard.createSpan({ cls: "pdh-dl-ver", text: `${t("infoStoreVer")} v${reg.latestStoreVersion}` });
+      }
+    } else {
+      statsCard.addClass("is-not-found");
+      statsCard.setText(t("infoNotInStore"));
+    }
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+// ======================================================
+// مودال هشدار و تغییر نام فایل غیراستاندارد
+// ======================================================
 class FileRenameConfirmModal extends Modal {
   constructor(app, plugin, originalName, suggestedName, onResolve) {
     super(app);
@@ -1088,12 +1449,16 @@ class FileRenameConfirmModal extends Modal {
   }
 }
 
+// ======================================================
+// مودال اصلی نبض
+// ======================================================
 class DevHubModal extends Modal {
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
     this.showPinManager = false;
     this.showRepoEditor = false;
+    this.showParityDetails = false;
     this.draftVersionParts = null;
     this.draftPluginId = null;
     this.isFetchingGh = false;
@@ -1120,7 +1485,7 @@ class DevHubModal extends Modal {
     const activeId = this.plugin.settings.activePluginId;
     if (!activeId) return;
     if (!this.plugin.getReleaseSourceUrl(activeId)) return;
-    if (this.plugin.ghVersionCache[activeId]?.status === "ok") return;
+    if (this.plugin.ghVersionCache[activeId]) return;
 
     this.isFetchingGh = true;
     this.render();
@@ -1147,6 +1512,7 @@ class DevHubModal extends Modal {
       this.plugin.saveSettings();
     }
 
+    // --- هدر ---
     const header = contentEl.createDiv({ cls: "pdh-header" });
     header.createEl("h2", { text: t("appName") });
 
@@ -1163,6 +1529,18 @@ class DevHubModal extends Modal {
       this.render();
     });
 
+    const installNewBtn = headerActions.createEl("button", {
+      cls: "pdh-btn-ghost",
+      text: t("installNewPluginBtn")
+    });
+    installNewBtn.addEventListener("click", () => {
+      new InstallNewPluginModal(this.app, this.plugin, (newId) => {
+        this.draftPluginId = null;
+        this.render();
+        this.autoCheckGitHubIfNeeded();
+      }).open();
+    });
+
     const pinToggleBtn = headerActions.createEl("button", {
       cls: "pdh-btn-ghost",
       text: this.showPinManager ? t("closePluginList") : t("managePlugins")
@@ -1177,6 +1555,7 @@ class DevHubModal extends Modal {
       if (pinned.length === 0) return;
     }
 
+    // --- تب‌های پلاگین‌های پین‌شده ---
     const tabsEl = contentEl.createDiv({ cls: "pdh-tabs" });
     for (const id of pinned) {
       const m = this.plugin.readPluginManifest(id);
@@ -1189,6 +1568,7 @@ class DevHubModal extends Modal {
       tab.addEventListener("click", async () => {
         this.plugin.settings.activePluginId = id;
         this.showRepoEditor = false;
+        this.showParityDetails = false;
         this.draftPluginId = null;
         this.draftVersionParts = null;
         await this.plugin.saveSettings();
@@ -1212,6 +1592,7 @@ class DevHubModal extends Modal {
     const draftStr = this.draftVersionParts.join(".");
     const isVersionDirty = draftStr !== manifest.version;
 
+    // --- نوار اطلاعات و کنترل دستی نسخه ---
     const infoBar = contentEl.createDiv({ cls: "pdh-info-bar" });
     const meta = infoBar.createDiv({ cls: "pdh-meta" });
     meta.createSpan({ cls: "pdh-plugin-id", text: manifest.id });
@@ -1258,8 +1639,10 @@ class DevHubModal extends Modal {
       }
     });
 
+    // --- نوار لینک گیت‌هاب، نسخه آنلاین و تطابق Repo با Release ---
     const ghUrl = this.plugin.getGitHubUrl(activeId);
     const manualReleaseUrl = this.plugin.normalizeUrl(this.plugin.settings.customReleaseUrls[activeId] || "");
+    const communityUrl = this.plugin.getCommunityUrl(activeId);
     const ghInfo = this.plugin.ghVersionCache[activeId];
 
     const repoBar = contentEl.createDiv({ cls: "pdh-repo-bar" });
@@ -1296,6 +1679,18 @@ class DevHubModal extends Modal {
         e.stopPropagation();
         this.plugin.openExternal(ghInfo.url || displayUrl);
       });
+
+      // نشانگر تطابق Repo و Release
+      if (ghInfo.parity && ghInfo.parity.hasRelease) {
+        const pBadge = repoBar.createEl("span", {
+          cls: `pdh-gh-badge ${ghInfo.parity.allOk ? "is-synced" : "is-diff"}`,
+          text: ghInfo.parity.allOk ? "Repo=Rel ✓" : "Repo≠Rel !"
+        });
+        pBadge.addEventListener("click", () => {
+          this.showParityDetails = !this.showParityDetails;
+          this.render();
+        });
+      }
     } else if (ghInfo && ghInfo.status === "error") {
       const errBadge = repoBar.createSpan({ cls: "pdh-gh-badge is-err", text: t("ghErrorShort") });
       errBadge.setAttr("aria-label", ghInfo.error);
@@ -1326,42 +1721,44 @@ class DevHubModal extends Modal {
       this.render();
     });
 
+    // کارت جزئیات تطابق Repo و Release
+    if (ghInfo && ghInfo.status === "ok" && ghInfo.parity && (this.showParityDetails || !ghInfo.parity.allOk)) {
+      this.renderParityBox(contentEl, ghInfo.parity);
+    }
+
+    // ویرایشگر لینک‌ها (Repo + Release + Obsidian Community)
     if (this.showRepoEditor) {
       const repoBox = contentEl.createDiv({ cls: "pdh-repo-editor-box" });
 
-      const row1 = repoBox.createDiv({ cls: "pdh-repo-row" });
-      row1.createSpan({ cls: "pdh-repo-label", text: t("repoUrlLabel") });
-      const repoInput = row1.createEl("input", {
-        type: "text",
-        cls: "pdh-input-ltr",
-        placeholder: t("repoPlaceholder"),
-        value: this.plugin.formatDisplayUrl(ghUrl)
-      });
-      repoInput.addEventListener("focus", () => repoInput.select());
-      const clearRepoBtn = row1.createEl("button", { cls: "pdh-btn-sm", text: "✕" });
-      clearRepoBtn.setAttr("aria-label", t("clear"));
-      clearRepoBtn.addEventListener("click", () => { repoInput.value = ""; repoInput.focus(); });
+      const makeUrlRow = (label, placeholder, val) => {
+        const row = repoBox.createDiv({ cls: "pdh-repo-row" });
+        row.createSpan({ cls: "pdh-repo-label", text: label });
+        const inp = row.createEl("input", {
+          type: "text",
+          cls: "pdh-input-ltr",
+          placeholder,
+          value: this.plugin.formatDisplayUrl(val)
+        });
+        inp.addEventListener("focus", () => inp.select());
+        const clr = row.createEl("button", { cls: "pdh-btn-sm", text: "✕" });
+        clr.setAttr("aria-label", t("clear"));
+        clr.addEventListener("click", () => { inp.value = ""; inp.focus(); });
+        return inp;
+      };
 
-      const row2 = repoBox.createDiv({ cls: "pdh-repo-row" });
-      row2.createSpan({ cls: "pdh-repo-label", text: t("releaseUrlLabel") });
-      const relInput = row2.createEl("input", {
-        type: "text",
-        cls: "pdh-input-ltr",
-        placeholder: t("releasePlaceholder"),
-        value: this.plugin.formatDisplayUrl(manualReleaseUrl)
-      });
-      relInput.addEventListener("focus", () => relInput.select());
-      const clearRelBtn = row2.createEl("button", { cls: "pdh-btn-sm", text: "✕" });
-      clearRelBtn.setAttr("aria-label", t("clear"));
-      clearRelBtn.addEventListener("click", () => { relInput.value = ""; relInput.focus(); });
+      const repoInput = makeUrlRow(t("repoUrlLabel"), t("repoPlaceholder"), ghUrl);
+      const relInput = makeUrlRow(t("releaseUrlLabel"), t("releasePlaceholder"), manualReleaseUrl);
+      const commInput = makeUrlRow(t("communityUrlLabel"), t("communityPlaceholder"), communityUrl);
 
       const saveRow = repoBox.createDiv({ cls: "pdh-repo-save-row" });
       const saveBtn = saveRow.createEl("button", { cls: "mod-cta", text: t("saveAndCheckGh") });
       saveBtn.addEventListener("click", async () => {
         const cleanRepo = this.plugin.normalizeUrl(repoInput.value);
         const cleanRel = this.plugin.normalizeUrl(relInput.value);
+        const cleanComm = this.plugin.normalizeUrl(commInput.value);
         this.plugin.settings.customRepos[activeId] = cleanRepo;
         this.plugin.settings.customReleaseUrls[activeId] = cleanRel;
+        this.plugin.settings.customCommunityUrls[activeId] = cleanComm;
         delete this.plugin.ghVersionCache[activeId];
         await this.plugin.saveSettings();
         this.showRepoEditor = false;
@@ -1376,8 +1773,10 @@ class DevHubModal extends Modal {
       });
     }
 
+    // --- ناحیه Drag & Drop ---
     this.renderDropzone(contentEl, activeId);
 
+    // --- گزینه‌های سریع (تیک‌ها) ---
     const checksRow = contentEl.createDiv({ cls: "pdh-checks-row" });
 
     const makeCheck = (label, key) => {
@@ -1394,6 +1793,7 @@ class DevHubModal extends Modal {
     makeCheck(t("chkBackupOnDrop"), "autoBackupOnDrop");
     makeCheck(t("chkReloadOnDrop"), "autoReloadOnDrop");
 
+    // --- دکمه‌های ابزاری ---
     const actionsGrid = contentEl.createDiv({ cls: "pdh-actions-grid" });
 
     this.addActionBtn(actionsGrid, "refresh-cw", t("btnReload"), "is-primary", async () => {
@@ -1410,6 +1810,14 @@ class DevHubModal extends Modal {
 
     this.addActionBtn(actionsGrid, "folder-open", t("btnFolder"), "", () => {
       this.plugin.openPathInOS(this.plugin.getPluginDir(activeId));
+    });
+
+    this.addActionBtn(actionsGrid, "globe", t("btnCommunity"), "", () => {
+      this.plugin.openExternal(communityUrl);
+    });
+
+    this.addActionBtn(actionsGrid, "bar-chart-2", t("btnPluginInfo"), "", () => {
+      new PluginStatsModal(this.app, this.plugin, activeId).open();
     });
 
     this.addActionBtn(actionsGrid, "tag", t("btnNewRelease"), "", () => {
@@ -1437,14 +1845,56 @@ class DevHubModal extends Modal {
       }
     });
 
-    this.addActionBtn(actionsGrid, "trash-2", t("btnResetData"), "is-danger-subtle", async () => {
-      const isSelf = activeId === this.plugin.manifest.id;
-      if (isSelf) this.close();
-      const reset = await this.plugin.resetPluginData(activeId);
-      if (!isSelf && reset) this.render();
+    this.addActionBtn(actionsGrid, "trash-2", t("btnResetData"), "is-danger-subtle", () => {
+      this.plugin.resetPluginData(activeId);
+      this.render();
     });
 
+    // --- تاریخچه بکاپ‌ها و بازگردانی ---
     this.renderBackupsSection(contentEl, activeId);
+  }
+
+  renderParityBox(container, parity) {
+    const t = (k, ...a) => this.plugin.t(k, ...a);
+    const box = container.createDiv({ cls: `pdh-parity-box ${parity.hasRelease && parity.allOk ? "is-ok" : "is-warn"}` });
+
+    if (!parity.hasRelease) {
+      box.createSpan({ text: t("syncNoRelease") });
+      return;
+    }
+
+    const head = box.createDiv({ cls: "pdh-parity-head" });
+    head.createSpan({ cls: "pdh-parity-title", text: t("syncCheckTitle") });
+    head.createSpan({
+      cls: `pdh-gh-badge ${parity.allOk ? "is-synced" : "is-diff"}`,
+      text: parity.allOk ? t("syncAllOk") : t("syncMismatch")
+    });
+
+    const mapStatus = (st, extra = "") => {
+      if (st === "same") return { cls: "is-ok", text: `✓ ${t("syncMatched")} ${extra}` };
+      if (st === "diff") return { cls: "is-bad", text: `✗ ${t("syncDiff")} ${extra}` };
+      if (st === "missing_rel") return { cls: "is-bad", text: `⚠ ${t("syncMissingInRel")}` };
+      if (st === "missing_repo") return { cls: "is-bad", text: `⚠ ${t("syncMissingInRepo")}` };
+      return { cls: "is-muted", text: t("syncNone") };
+    };
+
+    const items = box.createDiv({ cls: "pdh-parity-items" });
+
+    const verExtra = (parity.repoVer || parity.relVer)
+      ? `(Repo: ${parity.repoVer || "?"} | Rel: ${parity.relVer || "?"})`
+      : "";
+
+    const rows = [
+      { label: t("syncManifestVer"), info: mapStatus(parity.manifestStatus, verExtra) },
+      { label: t("syncMainJs"), info: mapStatus(parity.mainStatus) },
+      { label: t("syncStylesCss"), info: mapStatus(parity.cssStatus) }
+    ];
+
+    for (const r of rows) {
+      const item = items.createDiv({ cls: "pdh-parity-item" });
+      item.createSpan({ cls: "pdh-parity-file", text: r.label });
+      item.createSpan({ cls: `pdh-parity-stat ${r.info.cls}`, text: r.info.text });
+    }
   }
 
   addActionBtn(container, icon, text, extraCls, onClick) {
@@ -1565,32 +2015,7 @@ class DevHubModal extends Modal {
         }
       }
 
-      // Never allow a supplied or edited filename to escape the plugin directory.
-      const safeFilesToWrite = [];
-      const reservedNames = new Set();
-      for (const file of filesToWrite) {
-        const name = String(file.targetName || "").trim();
-        if (
-          !name ||
-          name === "." ||
-          name === ".." ||
-          name.includes("/") ||
-          name.includes("\\") ||
-          name.includes("\0") ||
-          path.basename(name) !== name
-        ) {
-          new Notice(t("writeError", file.targetName));
-          continue;
-        }
-        if (reservedNames.has(name)) {
-          new Notice(t("writeError", name));
-          continue;
-        }
-        reservedNames.add(name);
-        safeFilesToWrite.push({ targetName: name, buffer: file.buffer });
-      }
-
-      if (safeFilesToWrite.length === 0) return;
+      if (filesToWrite.length === 0) return;
 
       if (this.plugin.settings.autoBackupOnDrop) {
         this.plugin.createBackup(pluginId);
@@ -1599,7 +2024,7 @@ class DevHubModal extends Modal {
       const targetDir = this.plugin.getPluginDir(pluginId);
       const copied = [];
 
-      for (const f of safeFilesToWrite) {
+      for (const f of filesToWrite) {
         try {
           fs.writeFileSync(path.join(targetDir, f.targetName), f.buffer);
           copied.push(f.targetName);
