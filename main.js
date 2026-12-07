@@ -678,6 +678,23 @@ class NabzDevHub extends Plugin {
 
     try {
       try {
+        // Validate archive entry paths before extraction to block ZIP Slip paths.
+        const archiveEntries = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
+          .split(/\r?\n/)
+          .filter(Boolean);
+        for (const entry of archiveEntries) {
+          const normalized = entry.replace(/\\/g, "/");
+          const segments = normalized.split("/");
+          if (
+            normalized.startsWith("/") ||
+            /^[a-zA-Z]:/.test(normalized) ||
+            segments.includes("..") ||
+            segments.includes(".") ||
+            normalized.includes("\0")
+          ) {
+            throw new Error(`Unsafe ZIP entry path: ${entry}`);
+          }
+        }
         execFileSync("unzip", ["-o", zipPath, "-d", extractDir], { stdio: "ignore" });
       } catch (e) {
         execFileSync("tar", ["-xf", zipPath, "-C", extractDir], { stdio: "ignore" });
@@ -812,8 +829,18 @@ class NabzDevHub extends Plugin {
       return false;
     }
 
-    const files = fs.readdirSync(backupDir);
-    for (const file of files) {
+    const files = fs.readdirSync(backupDir, { withFileTypes: true });
+    for (const entry of files) {
+      const file = entry.name;
+      if (
+        !entry.isFile() ||
+        !file ||
+        file === "." ||
+        file === ".." ||
+        file.includes("/") ||
+        file.includes("\\") ||
+        file.includes("\0")
+      ) continue;
       fs.copyFileSync(path.join(backupDir, file), path.join(pluginDir, file));
     }
 
@@ -953,9 +980,17 @@ class NabzDevHub extends Plugin {
       new Notice(this.t("dataNotFound"));
       return;
     }
-    const backupName = `data.backup.${Date.now()}.json`;
-    fs.copyFileSync(dataPath, path.join(this.getBackupsRootDir(pluginId), backupName));
+    const manifest = this.readPluginManifest(pluginId);
+    const version = manifest ? manifest.version : "0.0.0";
+    const now = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+    const backupName = `v${version}__${stamp}__data-reset`;
+    const backupDir = path.join(this.getBackupsRootDir(pluginId), backupName);
+    fs.mkdirSync(backupDir, { recursive: true });
+    fs.copyFileSync(dataPath, path.join(backupDir, "data.json"));
     fs.unlinkSync(dataPath);
+    this.pruneOldBackups(pluginId);
     new Notice(this.t("dataResetDone"));
   }
 }
@@ -1512,7 +1547,32 @@ class DevHubModal extends Modal {
         }
       }
 
-      if (filesToWrite.length === 0) return;
+      // Never allow a supplied or edited filename to escape the plugin directory.
+      const safeFilesToWrite = [];
+      const reservedNames = new Set();
+      for (const file of filesToWrite) {
+        const name = String(file.targetName || "").trim();
+        if (
+          !name ||
+          name === "." ||
+          name === ".." ||
+          name.includes("/") ||
+          name.includes("\\") ||
+          name.includes("\0") ||
+          path.basename(name) !== name
+        ) {
+          new Notice(t("writeError", file.targetName));
+          continue;
+        }
+        if (reservedNames.has(name)) {
+          new Notice(t("writeError", name));
+          continue;
+        }
+        reservedNames.add(name);
+        safeFilesToWrite.push({ targetName: name, buffer: file.buffer });
+      }
+
+      if (safeFilesToWrite.length === 0) return;
 
       if (this.plugin.settings.autoBackupOnDrop) {
         this.plugin.createBackup(pluginId);
@@ -1521,7 +1581,7 @@ class DevHubModal extends Modal {
       const targetDir = this.plugin.getPluginDir(pluginId);
       const copied = [];
 
-      for (const f of filesToWrite) {
+      for (const f of safeFilesToWrite) {
         try {
           fs.writeFileSync(path.join(targetDir, f.targetName), f.buffer);
           copied.push(f.targetName);
