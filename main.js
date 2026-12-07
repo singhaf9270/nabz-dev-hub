@@ -677,24 +677,27 @@ class NabzDevHub extends Plugin {
     fs.writeFileSync(zipPath, zipBuffer);
 
     try {
-      try {
-        // Validate archive entry paths before extraction to block ZIP Slip paths.
-        const archiveEntries = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
-          .split(/\r?\n/)
-          .filter(Boolean);
-        for (const entry of archiveEntries) {
-          const normalized = entry.replace(/\\/g, "/");
-          const segments = normalized.split("/");
-          if (
-            normalized.startsWith("/") ||
-            /^[a-zA-Z]:/.test(normalized) ||
-            segments.includes("..") ||
-            segments.includes(".") ||
-            normalized.includes("\0")
-          ) {
-            throw new Error(`Unsafe ZIP entry path: ${entry}`);
-          }
+      // Validate archive entry paths before extraction to block ZIP Slip paths.
+      // Keep validation outside the extractor fallback: an unsafe archive must never
+      // be passed to another extraction tool.
+      const archiveEntries = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
+        .split(/\r?\n/)
+        .filter(Boolean);
+      for (const entry of archiveEntries) {
+        const normalized = entry.replace(/\\/g, "/");
+        const segments = normalized.split("/");
+        if (
+          normalized.startsWith("/") ||
+          /^[a-zA-Z]:/.test(normalized) ||
+          segments.includes("..") ||
+          segments.includes(".") ||
+          normalized.includes("\0")
+        ) {
+          throw new Error(`Unsafe ZIP entry path: ${entry}`);
         }
+      }
+
+      try {
         execFileSync("unzip", ["-o", zipPath, "-d", extractDir], { stdio: "ignore" });
       } catch (e) {
         execFileSync("tar", ["-xf", zipPath, "-C", extractDir], { stdio: "ignore" });
