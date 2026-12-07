@@ -521,7 +521,7 @@ class NabzDevHub extends Plugin {
     };
 
     try {
-      if (sourceUrl.endsWith("manifest.json")) {
+      if (/manifest\.json(?:[?#].*)?$/i.test(sourceUrl)) {
         const res = await requestUrl({ url: sourceUrl, headers });
         const data = res.json || JSON.parse(res.text);
         if (data && data.version) {
@@ -1120,7 +1120,7 @@ class DevHubModal extends Modal {
     const activeId = this.plugin.settings.activePluginId;
     if (!activeId) return;
     if (!this.plugin.getReleaseSourceUrl(activeId)) return;
-    if (this.plugin.ghVersionCache[activeId]) return;
+    if (this.plugin.ghVersionCache[activeId]?.status === "ok") return;
 
     this.isFetchingGh = true;
     this.render();
