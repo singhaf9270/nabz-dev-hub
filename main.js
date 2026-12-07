@@ -82,6 +82,7 @@ const TRANSLATIONS = {
     btnResetData: "ریست data.json",
     reloadedNotice: (id, ms) => `✅ «${id}» ریلود شد (${ms}ms)`,
     reloadError: (msg) => `❌ خطا در ریلود پلاگین: ${msg}`,
+    reloadSkippedDisabled: "ℹ️ فایل‌ها به‌روزرسانی شدند؛ پلاگین غیرفعال بود و فعال نشد.",
     replacedNotice: (files) => `📥 جایگزین شد: ${files}`,
     readExtractError: (name, msg) => `❌ خطا در خواندن ${name}: ${msg}`,
     writeError: (name) => `❌ خطا در ذخیره ${name}`,
@@ -198,6 +199,7 @@ const TRANSLATIONS = {
     btnResetData: "Reset data.json",
     reloadedNotice: (id, ms) => `✅ Reloaded "${id}" (${ms}ms)`,
     reloadError: (msg) => `❌ Reload error: ${msg}`,
+    reloadSkippedDisabled: "ℹ️ Files were updated; the plugin was disabled and was left disabled.",
     replacedNotice: (files) => `📥 Replaced: ${files}`,
     readExtractError: (name, msg) => `❌ Error reading ${name}: ${msg}`,
     writeError: (name) => `❌ Failed to write ${name}`,
@@ -646,15 +648,20 @@ class NabzDevHub extends Plugin {
 
     const doReload = async () => {
       try {
-        if (plugins.enabledPlugins.has(pluginId)) {
+        const wasEnabled = plugins.enabledPlugins.has(pluginId);
+        if (wasEnabled) {
           await plugins.disablePlugin(pluginId);
         }
         if (typeof plugins.loadManifests === "function") {
           await plugins.loadManifests();
         }
-        await plugins.enablePlugin(pluginId);
-        const ms = Date.now() - start;
-        new Notice(okMsg(ms));
+        if (wasEnabled) {
+          await plugins.enablePlugin(pluginId);
+          const ms = Date.now() - start;
+          new Notice(okMsg(ms));
+        } else {
+          new Notice(this.t("reloadSkippedDisabled"));
+        }
       } catch (err) {
         console.error("[Nabz] Reload error:", err);
         new Notice(errMsg(err.message));
