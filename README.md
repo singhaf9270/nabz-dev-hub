@@ -193,7 +193,7 @@ The maximum number of backups per plugin is configurable. When the limit is exce
 | **Export Release** | Copies the release files to the configured export location, as a folder or ZIP. |
 | **Edit data.json** | Opens the JSON editor for the selected plugin. |
 | **Manual Backup** | Creates a backup snapshot immediately. |
-| **Reset data.json** | Saves a timestamped copy of the current data file in the backup storage and removes the active `data.json`. |
+| **Reset data.json** | Saves the current file as a dated, restorable backup shown in the Backups section, removes the active `data.json`, and reloads the plugin. |
 
 ### 7. Exporting a release bundle
 
