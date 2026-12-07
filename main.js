@@ -680,9 +680,13 @@ class NabzDevHub extends Plugin {
       // Validate archive entry paths before extraction to block ZIP Slip paths.
       // Keep validation outside the extractor fallback: an unsafe archive must never
       // be passed to another extraction tool.
-      const archiveEntries = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
-        .split(/\r?\n/)
-        .filter(Boolean);
+      let archiveListing;
+      try {
+        archiveListing = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" });
+      } catch (unzipListError) {
+        archiveListing = execFileSync("tar", ["-tf", zipPath], { encoding: "utf8" });
+      }
+      const archiveEntries = archiveListing.split(/\r?\n/).filter(Boolean);
       for (const entry of archiveEntries) {
         const normalized = entry.replace(/\\/g, "/");
         const segments = normalized.split("/");
@@ -977,11 +981,11 @@ class NabzDevHub extends Plugin {
     this.openPathInOS(outDir);
   }
 
-  resetPluginData(pluginId) {
+  async resetPluginData(pluginId) {
     const dataPath = path.join(this.getPluginDir(pluginId), "data.json");
     if (!fs.existsSync(dataPath)) {
       new Notice(this.t("dataNotFound"));
-      return;
+      return false;
     }
     const manifest = this.readPluginManifest(pluginId);
     const version = manifest ? manifest.version : "0.0.0";
@@ -995,6 +999,8 @@ class NabzDevHub extends Plugin {
     fs.unlinkSync(dataPath);
     this.pruneOldBackups(pluginId);
     new Notice(this.t("dataResetDone"));
+    await this.reloadPlugin(pluginId);
+    return true;
   }
 }
 
@@ -1424,9 +1430,11 @@ class DevHubModal extends Modal {
       }
     });
 
-    this.addActionBtn(actionsGrid, "trash-2", t("btnResetData"), "is-danger-subtle", () => {
-      this.plugin.resetPluginData(activeId);
-      this.render();
+    this.addActionBtn(actionsGrid, "trash-2", t("btnResetData"), "is-danger-subtle", async () => {
+      const isSelf = activeId === this.plugin.manifest.id;
+      if (isSelf) this.close();
+      const reset = await this.plugin.resetPluginData(activeId);
+      if (!isSelf && reset) this.render();
     });
 
     this.renderBackupsSection(contentEl, activeId);
