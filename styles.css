@@ -57,12 +57,12 @@
 }
 
 /* ======================================================
-   Responsive Container-Query Sidebar Architecture
+   Responsive Container-Query Sidebar Architecture + Scroll Fix
    ====================================================== */
 .pdh-sidebar-view {
   container-type: inline-size;
   container-name: nabz-pane;
-  padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 10px calc(28px + env(safe-area-inset-bottom, 0px));
   height: 100%;
   max-height: 100%;
   overflow-y: auto;
@@ -71,12 +71,13 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
 }
 
-/* جلوگیری از جمع شدن کارت‌ها و بخش‌ها هنگام باز شدن کرکره‌ها */
 .pdh-sidebar-view > * {
   flex-shrink: 0;
 }
+
 .pdh-card {
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
@@ -165,7 +166,8 @@
   border-color: var(--background-modifier-border-hover);
 }
 
-.pdh-btn-ghost.is-accent-ghost {
+.pdh-btn-ghost.is-accent-ghost,
+.pdh-btn-sm.is-accent-ghost {
   border-color: var(--interactive-accent);
   color: var(--text-accent);
 }
@@ -181,7 +183,6 @@
    ====================================================== */
 .pdh-accordion {
   padding: 0;
-  overflow: hidden;
 }
 
 .pdh-acc-header {
@@ -192,7 +193,13 @@
   padding: 8px 10px;
   cursor: pointer;
   user-select: none;
+  border-radius: 10px;
   transition: background 0.15s ease;
+}
+
+.pdh-accordion.is-open .pdh-acc-header {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .pdh-acc-header:hover {
@@ -279,9 +286,8 @@
 }
 
 .pdh-acc-body {
-  padding: 0 10px 10px 10px;
+  padding: 9px 10px 10px 10px;
   border-top: 1px solid var(--background-modifier-border);
-  padding-top: 9px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -424,7 +430,7 @@
   opacity: 0.72;
 }
 
-/* Hero Card: Flow Info Bar, Version Stepper & Meta Strip */
+/* Hero Card */
 .pdh-hero-card {
   display: flex;
   flex-direction: column;
@@ -854,6 +860,7 @@
 .pdh-repo-hint {
   font-size: 0.75em;
   color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .pdh-repo-save-row {
@@ -868,7 +875,9 @@
   text-align: left;
 }
 
-/* Subviews (Manifest Editor, Stats, Install, Data.json) */
+/* ======================================================
+   Manifest Editor Subview
+   ====================================================== */
 .pdh-subview-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -891,8 +900,8 @@
 }
 
 .pdh-manifest-validation-box.is-bad {
-  border-color: rgba(248, 81, 73, 0.5);
-  background: rgba(248, 81, 73, 0.08);
+  border-color: rgba(248, 81, 73, 0.55);
+  background: rgba(248, 81, 73, 0.09);
 }
 
 .pdh-manifest-ok-text {
@@ -916,7 +925,7 @@
 }
 
 .pdh-manifest-val-title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-error);
 }
 
@@ -925,7 +934,7 @@
   padding-inline-start: 16px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .pdh-manifest-err-list li.is-error {
@@ -943,23 +952,77 @@
 .pdh-manifest-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .pdh-form-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  width: 100%;
+}
+
+.pdh-form-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pdh-form-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .pdh-form-label {
-  font-size: 0.79em;
-  color: var(--text-muted);
+  font-size: 0.8em;
+  color: var(--text-normal);
   font-weight: 600;
 }
 
+.pdh-req-badge {
+  font-size: 0.7em;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(248, 81, 73, 0.14);
+  color: var(--text-error);
+}
+
+.pdh-char-counter {
+  font-family: var(--font-monospace);
+  font-size: 0.75em;
+  color: var(--text-muted);
+  direction: ltr;
+}
+
+.pdh-char-counter.is-over-limit {
+  color: var(--text-error);
+  font-weight: 700;
+}
+
+.pdh-manifest-input {
+  width: 100%;
+  box-sizing: border-box;
+  direction: ltr;
+  text-align: left;
+  font-family: var(--font-monospace);
+  font-size: 0.84em;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+
+.pdh-manifest-input.is-field-error {
+  border-color: var(--text-error) !important;
+  box-shadow: 0 0 0 1px rgba(248, 81, 73, 0.35);
+}
+
 .pdh-manifest-textarea {
-  min-height: 70px;
+  min-height: 76px;
   resize: vertical;
   font-family: var(--font-interface);
   line-height: 1.45;
@@ -1354,7 +1417,6 @@ button.is-danger-subtle {
   height: 14px;
 }
 
-/* Container Queries: Adapt smoothly to Ultra-Narrow vs Wide Sidebars */
 @container nabz-pane (max-width: 260px) {
   .pdh-action-btn {
     flex: 1 1 100%;
@@ -1525,6 +1587,7 @@ button.is-danger-subtle {
 /* Data.json & Raw JSON Editor */
 .pdh-json-editor {
   width: 100%;
+  box-sizing: border-box;
   min-height: 280px;
   direction: ltr;
   text-align: left;
@@ -1565,7 +1628,7 @@ button.is-danger-subtle {
    Mobile-First Touch & Viewport Refinements (iOS & Android)
    ====================================================== */
 .pdh-is-mobile {
-  padding: 12px 12px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 12px calc(36px + env(safe-area-inset-bottom, 0px));
   gap: 10px;
 }
 

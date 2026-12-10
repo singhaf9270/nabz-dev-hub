@@ -16,6 +16,8 @@ const COMMUNITY_STATS_JSON = "https://raw.githubusercontent.com/obsidianmd/obsid
 const PERSIAN_CHAR_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const PERSIAN_WORD_GLOBAL_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
 const OBSIDIAN_WORD_REGEX = /(obsidian|ابسیدین|آبسیدین|ابسیدیان|آبسیدیان)/i;
+const SEMVER_REGEX = /^\d+\.\d+\.\d+$/;
+const PLUGIN_ID_REGEX = /^[a-z0-9-]+$/;
 
 const DEFAULT_COLLAPSED_SECTIONS = {
   quickOpen: false,
@@ -34,6 +36,17 @@ const DEFAULT_SETTINGS = {
   autoCheckGitHubOnOpen: true,
   promptRenameNonStandard: true,
   warnPluginMismatch: true,
+  enforceManifestMaxDesc: true,
+  manifestMaxDescLength: 250,
+  // Developer Default Profile Presets
+  defaultAuthor: "",
+  defaultGithubUser: "",
+  defaultAuthorUrl: "",
+  defaultFundingUrl: "",
+  defaultMinAppVersion: "1.5.0",
+  defaultIsDesktopOnly: false,
+  autoFillManifestDefaults: true,
+  // Workflow & Backups
   autoReloadOnDrop: true,
   autoBackupOnDrop: true,
   includeDataInBackup: false,
@@ -365,7 +378,10 @@ const TRANSLATIONS = {
     editLink: "ویرایش لینک‌ها",
     close: "بستن",
     repoUrlLabel: "لینک ریپوی گیت‌هاب:",
-    autoReleaseHint: "آدرس Releases به صورت خودکار از روی لینک ریپو (/releases) ساخته می‌شود.",
+    btnUseDefaultRepo: "پیشنهاد از پروفایل گیت‌هاب",
+    defaultRepoAppliedNotice: (url) => `✨ آدرس پیش‌فرض ریپو قرار داده شد: ${url}`,
+    noDefaultGhUserNotice: "⚠️ ابتدا نام کاربری گیت‌هاب را در تنظیمات پلاگین وارد کن.",
+    autoReleaseHint: "آدرس Releases به صورت خودکار از روی لینک ریپو (/releases) ساخته می‌شود. لینک ثبت‌شده پس از ذخیره دائمی می‌ماند.",
     communityUrlLabel: "لینک کامیونیتی:",
     repoPlaceholder: "github.com/username/repo-name",
     communityPlaceholder: "obsidian.md/plugins?id=plugin-id",
@@ -429,29 +445,38 @@ const TRANSLATIONS = {
     btnEditData: "ویرایش data.json",
     btnManualBackup: "بکاپ دستی",
     btnResetData: "ریست data.json",
-    manifestBannerWarn: "⚠️ هشدار مانیفست: کلمه Obsidian یا متن فارسی شناسایی شد — برای اصلاح کلیک کن",
+    manifestBannerWarn: (count) => `⚠️ مانیفست ${count} ایراد دارد (کلمه Obsidian / متن فارسی / سقف کاراکتر یا فیلد اجباری) — برای اصلاح کلیک کن`,
     manifestEditorTitle: (id) => `اصلاح مانیفست (${id})`,
     manifestModeForm: "فرم ساختاریافته",
     manifestModeRaw: "JSON خام",
-    manifestCheckOk: "✅ مانیفست استاندارد است (بدون کلمه Obsidian و بدون متن فارسی).",
-    manifestCheckIssuesTitle: "موارد نیازمند اصلاح برای ثبت در انجمن:",
+    manifestApplyProfileBtn: "درج مشخصات پیش‌فرض توسعه‌دهنده",
+    manifestProfileAppliedNotice: "✨ مشخصات پیش‌فرض (توسعه‌دهنده، لینک‌ها و حداقل نسخه) روی مانیفست اعمال شد.",
+    manifestNoProfileConfiguredNotice: "⚠️ هنوز مشخصات پیش‌فرضی در تنظیمات پلاگین ثبت نکرده‌ای.",
+    manifestCheckOk: "✅ مانیفست کاملاً استاندارد است و آماده ثبت در انجمن می‌باشد.",
+    manifestCheckIssuesTitle: "موارد الزامی نیازمند اصلاح:",
     manifestErrObsidianField: (field) => `کلمه «Obsidian» در فیلد «${field}» وجود دارد (انجمن این مورد را رد می‌کند).`,
     manifestWarnObsidianUrl: (field) => `کلمه «Obsidian» در آدرس «${field}» دیده شد (بهتر است در صورت امکان حذف شود).`,
     manifestErrPersianField: (field, sample) => `متن یا کاراکتر فارسی در فیلد «${field}» وجود دارد («${sample}») — مانیفست باید کاملاً انگلیسی باشد.`,
-    manifestErrMissingField: (field) => `فیلد ضروری «${field}» خالی است.`,
+    manifestErrMissingField: (field) => `فیلد الزامی «${field}» خالی است.`,
+    manifestErrIdFormat: "شناسه (id) فقط باید شامل حروف کوچک انگلیسی، اعداد و خط تیره (-) باشد.",
+    manifestErrSemver: (field) => `فرمت نسخه در «${field}» باید به صورت X.Y.Z باشد (مثلاً 1.0.0).`,
+    manifestErrDescTooLong: (curr, max) => `طول توضیحات (description) برابر با ${curr} کاراکتر است و از سقف مجاز (${max} کاراکتر) بیشتر شده است.`,
     manifestTipPeriod: "پیشنهاد: توضیحات (description) بهتر است با نقطه (.) تمام شود.",
     manifestAutoCleanBtn: "اصلاح خودکار موارد",
-    manifestAutoCleanedNotice: "✨ کلمه Obsidian و کاراکترهای فارسی به صورت خودکار پاکسازی شدند. لطفاً نتیجه را بررسی و ذخیره کن.",
+    manifestAutoCleanedNotice: "✨ موارد قابل اصلاح به صورت خودکار تمیز شدند. لطفاً نتیجه را بررسی و ذخیره کن.",
+    manifestSaveBlockedNotice: "❌ ابتدا خطاهای الزامی مانیفست را برطرف کن تا امکان ذخیره فعال شود.",
     manifestSavedNotice: "✅ فایل manifest.json ذخیره شد.",
-    manifestFieldId: "شناسه پلاگین (id):",
-    manifestFieldName: "نام پلاگین (name):",
-    manifestFieldVersion: "نسخه (version):",
-    manifestFieldMinApp: "حداقل نسخه برنامه (minAppVersion):",
-    manifestFieldAuthor: "توسعه‌دهنده (author):",
-    manifestFieldAuthorUrl: "لینک توسعه‌دهنده (authorUrl):",
-    manifestFieldFundingUrl: "لینک حمایت مالی (fundingUrl):",
+    manifestRequiredBadge: "الزامی",
+    manifestFieldId: "شناسه پلاگین (id)",
+    manifestFieldName: "نام پلاگین (name)",
+    manifestFieldVersion: "نسخه (version)",
+    manifestFieldMinApp: "حداقل نسخه برنامه (minAppVersion)",
+    manifestFieldAuthor: "توسعه‌دهنده (author)",
+    manifestFieldAuthorUrl: "لینک توسعه‌دهنده (authorUrl)",
+    manifestFieldFundingUrl: "لینک حمایت مالی (fundingUrl)",
     manifestFieldDesktopOnly: "فقط نسخه دسکتاپ (isDesktopOnly)",
-    manifestFieldDesc: "توضیحات انگلیسی (description):",
+    manifestFieldDesc: "توضیحات انگلیسی (description)",
+    manifestDescCounter: (curr, max) => `${curr} / ${max} کاراکتر`,
     reloadedNotice: (id, ms) => `✅ «${id}» ریلود شد (${ms}ms)`,
     reloadError: (msg) => `❌ خطا در ریلود پلاگین: ${msg}`,
     replacedNotice: (files) => `📥 جایگزین شد: ${files}`,
@@ -487,6 +512,8 @@ const TRANSLATIONS = {
     jsonError: (msg) => `❌ خطا در JSON: ${msg}`,
     settingsTitle: "تنظیمات نبض",
     secGeneral: "عمومی و رابط کاربری",
+    secDevProfile: "پروفایل و مقادیر پیش‌فرض توسعه‌دهنده",
+    secManifestRules: "قوانین اعتبارسنجی مانیفست",
     secWorkflow: "گردش کار و ایمنی جایگزینی فایل‌ها",
     secBackups: "بکاپ و بازگردانی",
     secExport: "خروجی انتشار (Release)",
@@ -498,6 +525,24 @@ const TRANSLATIONS = {
     setShowSbReloadDesc: "نمایش آیکون رفرش کنار نام پلاگین در نوار وضعیت.",
     setAutoGhName: "بررسی خودکار گیت‌هاب و تطابق فایل‌ها",
     setAutoGhDesc: "با باز کردن نبض یا تغییر تب، نسخه و تطابق Repo و Release به صورت خودکار بررسی شود.",
+    setDefAuthorName: "نام پیش‌فرض توسعه‌دهنده (author)",
+    setDefAuthorDesc: "نام یا هندل انگلیسی شما که در manifest.json قرار می‌گیرد (مثلاً saeedghobadi).",
+    setDefGhUserName: "نام کاربری گیت‌هاب (GitHub Username)",
+    setDefGhUserDesc: "برای ساخت خودکار لینک ریپوهای جدید به شکل github.com/<username>/<plugin-id> استفاده می‌شود.",
+    setDefAuthorUrlName: "لینک پیش‌فرض توسعه‌دهنده (authorUrl)",
+    setDefAuthorUrlDesc: "آدرس پروفایل گیت‌هاب یا وب‌سایت شخصی شما (مثلاً https://github.com/saeedghobadi).",
+    setDefFundingUrlName: "لینک پیش‌فرض حمایت مالی (fundingUrl)",
+    setDefFundingUrlDesc: "آدرس صفحه حمایت مالی شما (مثلاً https://reymit.ir/username یا لینک‌های دیگر).",
+    setDefMinAppName: "حداقل نسخه پیش‌فرض برنامه (minAppVersion)",
+    setDefMinAppDesc: "نسخه پایه پیش‌فرض هنگام تکمیل مانیفست‌های جدید (مثلاً 1.5.0).",
+    setDefDesktopOnlyName: "پیش‌فرض فقط دسکتاپ (isDesktopOnly)",
+    setDefDesktopOnlyDesc: "مقدار پیش‌فرض isDesktopOnly برای پلاگین‌های جدید.",
+    setAutoFillManifestName: "پر کردن خودکار فیلدهای خالی مانیفست از پروفایل",
+    setAutoFillManifestDesc: "هنگام باز کردن صفحه اصلاح مانیفست، فیلدهای خالی (مثل author، authorUrl و fundingUrl) به صورت خودکار با مقادیر پروفایل شما پر شوند.",
+    setEnforceMaxDescName: "محدودیت سقف کاراکتر توضیحات مانیفست",
+    setEnforceMaxDescDesc: "در صورت بیشتر بودن طول description از حد مجاز انجمن، اخطار دهد و مانع ذخیره شود.",
+    setMaxDescLenName: "حداکثر تعداد کاراکتر توضیحات (description)",
+    setMaxDescLenDesc: "سقف مجاز استاندارد انجمن ابسیدین ۲۵۰ کاراکتر است.",
     setWarnMismatchName: "هشدار عدم تطابق پلاگین هنگام جایگزینی",
     setWarnMismatchDesc: "اگر فایل درگ‌شده یا دانلودشده متعلق به پلاگین دیگری باشد، قبل از بازنویسی هشدار دهد.",
     setPromptRenameName: "هشدار برای فایل‌های غیراستاندارد",
@@ -604,7 +649,10 @@ const TRANSLATIONS = {
     editLink: "Edit Links",
     close: "Close",
     repoUrlLabel: "GitHub Repo URL:",
-    autoReleaseHint: "Releases URL (/releases) is automatically derived from the Repo URL.",
+    btnUseDefaultRepo: "Fill from GitHub Profile",
+    defaultRepoAppliedNotice: (url) => `✨ Filled default repo URL: ${url}`,
+    noDefaultGhUserNotice: "⚠️ Configure your GitHub Username in plugin settings first.",
+    autoReleaseHint: "Releases URL (/releases) is automatically derived from the Repo URL and persists across updates.",
     communityUrlLabel: "Community URL:",
     repoPlaceholder: "github.com/username/repo-name",
     communityPlaceholder: "obsidian.md/plugins?id=plugin-id",
@@ -668,29 +716,38 @@ const TRANSLATIONS = {
     btnEditData: "Edit data.json",
     btnManualBackup: "Manual Backup",
     btnResetData: "Reset data.json",
-    manifestBannerWarn: "⚠️ Manifest warning: contains \"Obsidian\" or Persian text — tap to fix",
+    manifestBannerWarn: (count) => `⚠️ Manifest has ${count} issue(s) ("Obsidian" word, Persian text, length limit, or missing required field) — tap to fix`,
     manifestEditorTitle: (id) => `Edit Manifest (${id})`,
     manifestModeForm: "Form View",
     manifestModeRaw: "Raw JSON",
-    manifestCheckOk: "✅ Manifest is clean (no \"Obsidian\" word & no Persian characters).",
-    manifestCheckIssuesTitle: "Issues to fix before Community submission:",
+    manifestApplyProfileBtn: "Apply Developer Defaults",
+    manifestProfileAppliedNotice: "✨ Applied your default developer author, URLs, and minAppVersion.",
+    manifestNoProfileConfiguredNotice: "⚠️ No developer defaults configured in plugin settings yet.",
+    manifestCheckOk: "✅ Manifest is valid and ready for Community submission.",
+    manifestCheckIssuesTitle: "Required issues to fix before saving:",
     manifestErrObsidianField: (field) => `The word "Obsidian" appears in "${field}" (rejected by Community review).`,
     manifestWarnObsidianUrl: (field) => `The word "Obsidian" appears in URL "${field}" (remove if possible).`,
     manifestErrPersianField: (field, sample) => `Persian characters detected in "${field}" ("${sample}") — manifest must be English-only.`,
     manifestErrMissingField: (field) => `Required field "${field}" cannot be empty.`,
+    manifestErrIdFormat: "Plugin ID (id) must only contain lowercase letters, numbers, and hyphens (-).",
+    manifestErrSemver: (field) => `Version in "${field}" must follow X.Y.Z format (e.g. 1.0.0).`,
+    manifestErrDescTooLong: (curr, max) => `Description length is ${curr} characters, exceeding the ${max}-character limit.`,
     manifestTipPeriod: "Tip: Ending description with a period (.) is recommended for Community validation.",
     manifestAutoCleanBtn: "Auto-Clean Issues",
-    manifestAutoCleanedNotice: "✨ Removed \"Obsidian\" and Persian characters. Please review and save.",
+    manifestAutoCleanedNotice: "✨ Cleaned issues automatically. Please review and save.",
+    manifestSaveBlockedNotice: "❌ Please fix all required manifest errors before saving.",
     manifestSavedNotice: "✅ manifest.json saved.",
-    manifestFieldId: "Plugin ID (id):",
-    manifestFieldName: "Plugin Name (name):",
-    manifestFieldVersion: "Version (version):",
-    manifestFieldMinApp: "Min App Version (minAppVersion):",
-    manifestFieldAuthor: "Author (author):",
-    manifestFieldAuthorUrl: "Author URL (authorUrl):",
-    manifestFieldFundingUrl: "Funding URL (fundingUrl):",
+    manifestRequiredBadge: "Required",
+    manifestFieldId: "Plugin ID (id)",
+    manifestFieldName: "Plugin Name (name)",
+    manifestFieldVersion: "Version (version)",
+    manifestFieldMinApp: "Min App Version (minAppVersion)",
+    manifestFieldAuthor: "Author (author)",
+    manifestFieldAuthorUrl: "Author URL (authorUrl)",
+    manifestFieldFundingUrl: "Funding URL (fundingUrl)",
     manifestFieldDesktopOnly: "Desktop Only (isDesktopOnly)",
-    manifestFieldDesc: "Description (description):",
+    manifestFieldDesc: "Description (description)",
+    manifestDescCounter: (curr, max) => `${curr} / ${max} chars`,
     reloadedNotice: (id, ms) => `✅ Reloaded "${id}" (${ms}ms)`,
     reloadError: (msg) => `❌ Reload error: ${msg}`,
     replacedNotice: (files) => `📥 Replaced: ${files}`,
@@ -726,6 +783,8 @@ const TRANSLATIONS = {
     jsonError: (msg) => `❌ JSON error: ${msg}`,
     settingsTitle: "Nabz Settings",
     secGeneral: "General & Interface",
+    secDevProfile: "Developer Default Profile & Presets",
+    secManifestRules: "Manifest Validation Rules",
     secWorkflow: "Workflow & File Safety",
     secBackups: "Backups & Rollback",
     secExport: "Release Export",
@@ -737,6 +796,24 @@ const TRANSLATIONS = {
     setShowSbReloadDesc: "Show a small refresh icon next to the plugin name in the status bar.",
     setAutoGhName: "Auto-check GitHub version & file parity",
     setAutoGhDesc: "Automatically check GitHub version and compare Repo vs. Release files on open.",
+    setDefAuthorName: "Default Author Name (author)",
+    setDefAuthorDesc: "Your standard English handle/name for manifest.json (e.g., saeedghobadi).",
+    setDefGhUserName: "Default GitHub Username",
+    setDefGhUserDesc: "Used to auto-generate default repository links like github.com/<username>/<plugin-id>.",
+    setDefAuthorUrlName: "Default Author URL (authorUrl)",
+    setDefAuthorUrlDesc: "Your personal website or GitHub profile URL (e.g., https://github.com/saeedghobadi).",
+    setDefFundingUrlName: "Default Funding URL (fundingUrl)",
+    setDefFundingUrlDesc: "Your default sponsorship/donation link (e.g., https://reymit.ir/username).",
+    setDefMinAppName: "Default Min App Version (minAppVersion)",
+    setDefMinAppDesc: "Default minimum app version when filling manifests (e.g., 1.5.0).",
+    setDefDesktopOnlyName: "Default Desktop Only (isDesktopOnly)",
+    setDefDesktopOnlyDesc: "Default isDesktopOnly flag when applying profile presets.",
+    setAutoFillManifestName: "Auto-fill empty manifest fields from profile",
+    setAutoFillManifestDesc: "Automatically populate empty fields (author, authorUrl, fundingUrl) when opening the Manifest Editor.",
+    setEnforceMaxDescName: "Enforce manifest description character limit",
+    setEnforceMaxDescDesc: "Warn and block saving if manifest description exceeds the configured character limit.",
+    setMaxDescLenName: "Max description characters",
+    setMaxDescLenDesc: "Official Community registry limit is 250 characters.",
     setWarnMismatchName: "Warn on plugin mismatch during deployment",
     setWarnMismatchDesc: "Show a warning if dropped or pulled files appear to belong to a different plugin.",
     setPromptRenameName: "Warn on non-standard filenames",
@@ -770,6 +847,8 @@ class NabzDevHub extends Plugin {
     this.manifestCache = {};
     this.communityRegistryCache = null;
     this.watchers = new Map();
+
+    await this.seedMissingCustomRepos();
 
     this.registerView(VIEW_TYPE_NABZ, (leaf) => new DevHubSidebarView(leaf, this));
 
@@ -862,8 +941,12 @@ class NabzDevHub extends Plugin {
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-    if (!this.settings.customRepos) this.settings.customRepos = {};
-    if (!this.settings.customCommunityUrls) this.settings.customCommunityUrls = {};
+    if (!this.settings.customRepos || typeof this.settings.customRepos !== "object") {
+      this.settings.customRepos = {};
+    }
+    if (!this.settings.customCommunityUrls || typeof this.settings.customCommunityUrls !== "object") {
+      this.settings.customCommunityUrls = {};
+    }
     this.settings.collapsedSections = Object.assign(
       {},
       DEFAULT_COLLAPSED_SECTIONS,
@@ -874,6 +957,96 @@ class NabzDevHub extends Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
     this.renderStatusBar();
+  }
+
+  // --- Developer Default Profile Helpers ---
+
+  getEffectiveGitHubUsername() {
+    const direct = (this.settings.defaultGithubUser || "").trim().replace(/^@/, "");
+    if (direct) return direct;
+    const authUrl = this.normalizeUrl(this.settings.defaultAuthorUrl || "");
+    const m = authUrl.match(/github\.com\/([^/?#]+)/i);
+    if (m && m[1]) return m[1];
+    return "";
+  }
+
+  buildDefaultRepoUrlForPlugin(pluginId) {
+    const ghUser = this.getEffectiveGitHubUsername();
+    if (!ghUser || !pluginId) return "";
+    return `https://github.com/${ghUser}/${pluginId}`;
+  }
+
+  hasDeveloperProfileDefaults() {
+    return !!(
+      (this.settings.defaultAuthor || "").trim() ||
+      this.getEffectiveGitHubUsername() ||
+      (this.settings.defaultAuthorUrl || "").trim() ||
+      (this.settings.defaultFundingUrl || "").trim()
+    );
+  }
+
+  applyDeveloperDefaultsToManifest(manifestObj, overwriteExisting = false) {
+    const updated = JSON.parse(JSON.stringify(manifestObj || {}));
+    const defAuthor = (this.settings.defaultAuthor || "").trim() || this.getEffectiveGitHubUsername();
+    const ghUser = this.getEffectiveGitHubUsername();
+    const defAuthorUrl = (this.settings.defaultAuthorUrl || "").trim()
+      ? this.normalizeUrl(this.settings.defaultAuthorUrl)
+      : (ghUser ? `https://github.com/${ghUser}` : "");
+    const defFundingUrl = (this.settings.defaultFundingUrl || "").trim()
+      ? this.normalizeUrl(this.settings.defaultFundingUrl)
+      : "";
+    const defMinApp = (this.settings.defaultMinAppVersion || "").trim();
+
+    if (defAuthor && (overwriteExisting || !updated.author || !String(updated.author).trim())) {
+      updated.author = defAuthor;
+    }
+    if (defAuthorUrl && (overwriteExisting || !updated.authorUrl || !String(updated.authorUrl).trim())) {
+      updated.authorUrl = defAuthorUrl;
+    }
+    if (defFundingUrl && (overwriteExisting || !updated.fundingUrl || !String(updated.fundingUrl).trim())) {
+      updated.fundingUrl = defFundingUrl;
+    }
+    if (defMinApp && (overwriteExisting || !updated.minAppVersion || !String(updated.minAppVersion).trim())) {
+      updated.minAppVersion = defMinApp;
+    }
+    if (overwriteExisting || updated.isDesktopOnly === undefined) {
+      updated.isDesktopOnly = !!this.settings.defaultIsDesktopOnly;
+    }
+
+    return updated;
+  }
+
+  // Persist initial GitHub repo URL once per plugin so future upgrades/updates NEVER overwrite user's saved link
+  async seedMissingCustomRepos() {
+    let dirty = false;
+    const pinned = Array.isArray(this.settings.pinnedPlugins) ? this.settings.pinnedPlugins : [];
+    for (const pluginId of pinned) {
+      if (!Object.prototype.hasOwnProperty.call(this.settings.customRepos, pluginId)) {
+        const inferred = this.inferGitHubUrlFromManifest(pluginId);
+        if (inferred) {
+          this.settings.customRepos[pluginId] = inferred;
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) {
+      await this.saveSettings();
+    }
+  }
+
+  inferGitHubUrlFromManifest(pluginId) {
+    const manifest = this.getCachedManifest(pluginId);
+    if (manifest) {
+      const authorUrl = this.normalizeUrl(manifest.authorUrl || "");
+      if (authorUrl.includes("github.com")) {
+        const parts = this.extractGitHubRepoParts(authorUrl);
+        if (parts) return parts.repoUrl;
+        const clean = authorUrl.replace(/^https?:\/\//i, "").split("/");
+        if (clean.length === 2) return `${authorUrl}/${pluginId}`;
+      }
+    }
+    // Fallback to developer profile GitHub username if configured
+    return this.buildDefaultRepoUrlForPlugin(pluginId);
   }
 
   isSectionCollapsed(secKey) {
@@ -897,7 +1070,6 @@ class NabzDevHub extends Plugin {
 
     const decoder = new TextDecoder("utf-8");
 
-    // 1. Check incoming manifest.json directly
     const manifestEntry = filesToWrite.find(f => f.targetName === "manifest.json");
     if (manifestEntry) {
       try {
@@ -916,7 +1088,6 @@ class NabzDevHub extends Plugin {
       } catch (e) {}
     }
 
-    // 2. Check main.js / styles.css signatures against OTHER installed plugins
     const allPlugins = this.getAllInstalledPlugins().filter(p => p.id && p.id !== targetPluginId);
     const targetManifest = this.getCachedManifest(targetPluginId);
     const targetName = targetManifest && targetManifest.name ? targetManifest.name : "";
@@ -930,7 +1101,6 @@ class NabzDevHub extends Plugin {
 
     if (!combinedSnippet.trim()) return null;
 
-    // If the target plugin's own ID or name already appears in the code, it's likely a match
     if (
       combinedSnippet.includes(targetPluginId) ||
       (targetName && targetName.length >= 4 && combinedSnippet.includes(targetName))
@@ -1454,23 +1624,16 @@ class NabzDevHub extends Plugin {
     }
   }
 
-  // --- GitHub & Community Links ---
+  // --- GitHub & Community Links (Strictly Respects Saved User URL) ---
 
   getGitHubUrl(pluginId) {
-    if (this.settings.customRepos[pluginId]) {
-      const parts = this.extractGitHubRepoParts(this.settings.customRepos[pluginId]);
-      return parts ? parts.repoUrl : this.normalizeUrl(this.settings.customRepos[pluginId]);
+    if (this.settings.customRepos && Object.prototype.hasOwnProperty.call(this.settings.customRepos, pluginId)) {
+      const saved = this.settings.customRepos[pluginId];
+      if (!saved) return "";
+      const parts = this.extractGitHubRepoParts(saved);
+      return parts ? parts.repoUrl : this.normalizeUrl(saved);
     }
-    const manifest = this.getCachedManifest(pluginId);
-    if (!manifest) return "";
-    const authorUrl = this.normalizeUrl(manifest.authorUrl || "");
-    if (authorUrl.includes("github.com")) {
-      const parts = this.extractGitHubRepoParts(authorUrl);
-      if (parts) return parts.repoUrl;
-      const clean = authorUrl.replace(/^https?:\/\//i, "").split("/");
-      if (clean.length === 2) return `${authorUrl}/${pluginId}`;
-    }
-    return "";
+    return this.inferGitHubUrlFromManifest(pluginId);
   }
 
   getGitHubReleasesUrl(pluginId) {
@@ -1480,8 +1643,9 @@ class NabzDevHub extends Plugin {
   }
 
   getCommunityUrl(pluginId) {
-    if (this.settings.customCommunityUrls[pluginId]) {
-      return this.normalizeUrl(this.settings.customCommunityUrls[pluginId]);
+    if (this.settings.customCommunityUrls && Object.prototype.hasOwnProperty.call(this.settings.customCommunityUrls, pluginId)) {
+      const saved = this.settings.customCommunityUrls[pluginId];
+      if (saved) return this.normalizeUrl(saved);
     }
     return `https://obsidian.md/plugins?id=${encodeURIComponent(pluginId)}`;
   }
@@ -1724,11 +1888,46 @@ class NabzDevHub extends Plugin {
 
     const requiredFields = ["id", "name", "version", "minAppVersion", "description", "author"];
     for (const req of requiredFields) {
-      if (!manifestObj[req] || String(manifestObj[req]).trim() === "") {
+      if (manifestObj[req] === undefined || manifestObj[req] === null || String(manifestObj[req]).trim() === "") {
         errors.push({
           type: "missing",
           field: req,
           message: this.t("manifestErrMissingField", req)
+        });
+      }
+    }
+
+    if (manifestObj.id && String(manifestObj.id).trim() !== "") {
+      const idStr = String(manifestObj.id).trim();
+      if (!PLUGIN_ID_REGEX.test(idStr)) {
+        errors.push({
+          type: "id-format",
+          field: "id",
+          message: this.t("manifestErrIdFormat")
+        });
+      }
+    }
+
+    for (const verField of ["version", "minAppVersion"]) {
+      if (manifestObj[verField] && String(manifestObj[verField]).trim() !== "") {
+        if (!SEMVER_REGEX.test(String(manifestObj[verField]).trim())) {
+          errors.push({
+            type: "semver",
+            field: verField,
+            message: this.t("manifestErrSemver", verField)
+          });
+        }
+      }
+    }
+
+    const maxLen = Math.max(50, Number(this.settings.manifestMaxDescLength) || 250);
+    if (this.settings.enforceManifestMaxDesc && typeof manifestObj.description === "string") {
+      const descLen = manifestObj.description.trim().length;
+      if (descLen > maxLen) {
+        errors.push({
+          type: "desc-length",
+          field: "description",
+          message: this.t("manifestErrDescTooLong", descLen, maxLen)
         });
       }
     }
@@ -1796,7 +1995,9 @@ class NabzDevHub extends Plugin {
   }
 
   autoCleanManifest(manifestObj) {
-    const cleaned = JSON.parse(JSON.stringify(manifestObj || {}));
+    let cleaned = this.applyDeveloperDefaultsToManifest(manifestObj, false);
+    const maxLen = Math.max(50, Number(this.settings.manifestMaxDescLength) || 250);
+
     const stripObsidian = (str) => {
       return String(str || "")
         .replace(/\b(for|in|on|with)\s+obsidian\b/gi, "")
@@ -1813,7 +2014,13 @@ class NabzDevHub extends Plugin {
     }
     if (typeof cleaned.description === "string") {
       let desc = stripObsidian(cleaned.description);
+      if (this.settings.enforceManifestMaxDesc && desc.length > maxLen) {
+        desc = desc.slice(0, maxLen - 1).trim();
+      }
       if (desc && !/[.!?]$/.test(desc)) {
+        if (this.settings.enforceManifestMaxDesc && desc.length >= maxLen) {
+          desc = desc.slice(0, maxLen - 1).trim();
+        }
         desc += ".";
       }
       cleaned.description = desc;
@@ -1823,8 +2030,11 @@ class NabzDevHub extends Plugin {
     }
     if (typeof cleaned.id === "string") {
       cleaned.id = cleaned.id
+        .toLowerCase()
         .replace(/obsidian-?/gi, "")
         .replace(PERSIAN_WORD_GLOBAL_REGEX, "")
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/-{2,}/g, "-")
         .replace(/^-+|-+$/g, "")
         .trim();
     }
@@ -1833,6 +2043,12 @@ class NabzDevHub extends Plugin {
   }
 
   async saveManifestObject(pluginId, manifestObj) {
+    const validation = this.validateManifest(manifestObj);
+    if (!validation.valid) {
+      new Notice(this.t("manifestSaveBlockedNotice"));
+      return false;
+    }
+
     const adapter = this.app.vault.adapter;
     const pluginDir = await this.getPluginRelDir(pluginId);
     if (!(await adapter.exists(pluginDir))) {
@@ -2108,6 +2324,10 @@ class NabzDevHub extends Plugin {
 
     if (!this.settings.pinnedPlugins.includes(pluginId)) {
       this.settings.pinnedPlugins.push(pluginId);
+    }
+    if (!Object.prototype.hasOwnProperty.call(this.settings.customRepos, pluginId)) {
+      const inferred = this.inferGitHubUrlFromManifest(pluginId);
+      if (inferred) this.settings.customRepos[pluginId] = inferred;
     }
     this.settings.activePluginId = pluginId;
     await this.saveSettings();
@@ -2430,18 +2650,13 @@ class DevHubSidebarView extends ItemView {
     this.isFetchingGh = false;
     this.isDownloadingGh = false;
 
-    // Install Subview State
     this.installStagedFiles = new Map();
     this.installGhUrl = "";
     this.isInstallingFromGh = false;
 
-    // Inline Non-standard Filename Prompt State
-    this.pendingRename = null; // { originalName, suggestedName, resolve }
+    this.pendingRename = null;
+    this.pendingMismatch = null;
 
-    // Plugin Mismatch Warning State
-    this.pendingMismatch = null; // { targetPluginId, filesToWrite, backupLabel, info }
-
-    // Manifest Editor State
     this.manifestDraft = null;
     this.manifestRawMode = false;
     this.manifestRawText = "";
@@ -2514,7 +2729,6 @@ class DevHubSidebarView extends ItemView {
     }
   }
 
-  // Reusable Collapsible Accordion Section Builder
   createCollapsibleSection(parent, secKey, titleText, iconName, options = {}) {
     const isCollapsed = this.plugin.isSectionCollapsed(secKey);
     const card = parent.createDiv({
@@ -2594,7 +2808,7 @@ class DevHubSidebarView extends ItemView {
   }
 
   // ======================================================
-  // Main Sidebar Dashboard (Responsive Flow + Collapsible Accordions)
+  // Main Sidebar Dashboard
   // ======================================================
   async renderMainDashboard(contentEl) {
     const t = (k, ...a) => this.plugin.t(k, ...a);
@@ -2701,24 +2915,22 @@ class DevHubSidebarView extends ItemView {
     const isEnabled = this.plugin.isPluginEnabled(activeId);
     const isSelf = activeId === this.plugin.manifest.id;
 
-    // --- Plugin Mismatch Warning Card (if pending) ---
     if (this.pendingMismatch && this.pendingMismatch.targetPluginId === activeId) {
       this.renderMismatchWarningCard(contentEl);
     }
 
-    // --- Manifest Warning Banner (Obsidian word or Persian text) ---
     const manifestValidation = this.plugin.validateManifest(manifest);
     if (!manifestValidation.valid) {
       const warnBanner = contentEl.createDiv({
         cls: "pdh-manifest-warn-banner",
-        text: t("manifestBannerWarn")
+        text: t("manifestBannerWarn", manifestValidation.errors.length)
       });
       warnBanner.addEventListener("click", async () => {
         await this.openManifestEditor(activeId);
       });
     }
 
-    // --- Always-Visible Hero Card (Status Toggle + Version Stepper + Timestamps + Hot Reload) ---
+    // --- Hero Card ---
     const heroCard = contentEl.createDiv({ cls: "pdh-card pdh-hero-card" });
 
     const infoBar = heroCard.createDiv({ cls: "pdh-info-bar" });
@@ -2817,7 +3029,7 @@ class DevHubSidebarView extends ItemView {
       });
     }
 
-    // --- Collapsible Section 1: Desktop Quick Open Files (main.js / styles.css / Folder in VS Code) ---
+    // --- Section 1: Desktop Quick Open Files ---
     if (!isMobile) {
       const { body: qoBody } = this.createCollapsibleSection(
         contentEl,
@@ -2851,7 +3063,7 @@ class DevHubSidebarView extends ItemView {
       });
     }
 
-    // --- Collapsible Section 2: GitHub Repo, Auto Releases & Parity ---
+    // --- Section 2: GitHub Repo, Auto Releases & Parity ---
     const ghUrl = this.plugin.getGitHubUrl(activeId);
     const autoReleasesUrl = this.plugin.getGitHubReleasesUrl(activeId);
     const communityUrl = this.plugin.getCommunityUrl(activeId);
@@ -2961,7 +3173,7 @@ class DevHubSidebarView extends ItemView {
     if (this.showRepoEditor) {
       const repoBox = repoBody.createDiv({ cls: "pdh-repo-editor-box" });
 
-      const makeUrlRow = (label, placeholder, val) => {
+      const makeUrlRow = (label, placeholder, val, extraBtnBuilder = null) => {
         const row = repoBox.createDiv({ cls: "pdh-repo-row" });
         row.createSpan({ cls: "pdh-repo-label", text: label });
         const inp = row.createEl("input", {
@@ -2971,13 +3183,39 @@ class DevHubSidebarView extends ItemView {
           value: this.plugin.formatDisplayUrl(val)
         });
         inp.addEventListener("focus", () => inp.select());
+        if (extraBtnBuilder) {
+          extraBtnBuilder(row, inp);
+        }
         const clr = row.createEl("button", { cls: "pdh-btn-sm", text: "✕" });
         clr.setAttr("aria-label", t("clear"));
         clr.addEventListener("click", () => { inp.value = ""; inp.focus(); });
         return inp;
       };
 
-      const repoInput = makeUrlRow(t("repoUrlLabel"), t("repoPlaceholder"), ghUrl);
+      const defaultRepoSuggestion = this.plugin.buildDefaultRepoUrlForPlugin(activeId);
+
+      const repoInput = makeUrlRow(
+        t("repoUrlLabel"),
+        defaultRepoSuggestion ? this.plugin.formatDisplayUrl(defaultRepoSuggestion) : t("repoPlaceholder"),
+        ghUrl,
+        (row, inp) => {
+          const suggestBtn = row.createEl("button", {
+            cls: "pdh-btn-sm",
+            text: "✨"
+          });
+          suggestBtn.setAttr("aria-label", t("btnUseDefaultRepo"));
+          suggestBtn.addEventListener("click", () => {
+            const defUrl = this.plugin.buildDefaultRepoUrlForPlugin(activeId);
+            if (!defUrl) {
+              new Notice(t("noDefaultGhUserNotice"));
+              return;
+            }
+            inp.value = this.plugin.formatDisplayUrl(defUrl);
+            new Notice(t("defaultRepoAppliedNotice", this.plugin.formatDisplayUrl(defUrl)));
+          });
+        }
+      );
+
       const commInput = makeUrlRow(t("communityUrlLabel"), t("communityPlaceholder"), communityUrl);
 
       repoBox.createDiv({ cls: "pdh-repo-hint", text: t("autoReleaseHint") });
@@ -2985,8 +3223,9 @@ class DevHubSidebarView extends ItemView {
       const saveRow = repoBox.createDiv({ cls: "pdh-repo-save-row" });
       const saveBtn = saveRow.createEl("button", { cls: "mod-cta", text: t("saveAndCheckGh") });
       saveBtn.addEventListener("click", async () => {
-        const parts = this.plugin.extractGitHubRepoParts(repoInput.value);
-        const cleanRepo = parts ? parts.repoUrl : this.plugin.normalizeUrl(repoInput.value);
+        const rawRepo = repoInput.value.trim();
+        const parts = this.plugin.extractGitHubRepoParts(rawRepo);
+        const cleanRepo = rawRepo ? (parts ? parts.repoUrl : this.plugin.normalizeUrl(rawRepo)) : "";
         const cleanComm = this.plugin.normalizeUrl(commInput.value);
         this.plugin.settings.customRepos[activeId] = cleanRepo;
         this.plugin.settings.customCommunityUrls[activeId] = cleanComm;
@@ -3004,12 +3243,11 @@ class DevHubSidebarView extends ItemView {
       });
     }
 
-    // --- Inline Rename Prompt (if triggered) ---
     if (this.pendingRename) {
       this.renderInlineRenameCard(contentEl);
     }
 
-    // --- Collapsible Section 3: Dropzone & Workflow Options ---
+    // --- Section 3: Dropzone & Workflow Options ---
     const { body: dropBody } = this.createCollapsibleSection(
       contentEl,
       "dropzone",
@@ -3034,7 +3272,7 @@ class DevHubSidebarView extends ItemView {
     makeCheck(t("chkBackupOnDrop"), "autoBackupOnDrop");
     makeCheck(t("chkReloadOnDrop"), "autoReloadOnDrop");
 
-    // --- Collapsible Section 4: Responsive Flow Actions ---
+    // --- Section 4: Responsive Flow Actions ---
     const { body: actionsBody } = this.createCollapsibleSection(
       contentEl,
       "actions",
@@ -3132,7 +3370,7 @@ class DevHubSidebarView extends ItemView {
       await this.render();
     });
 
-    // --- Collapsible Section 5: Version Backups & Rollback ---
+    // --- Section 5: Version Backups & Rollback ---
     const backups = await this.plugin.listBackups(activeId);
     const { body: backupsBody } = this.createCollapsibleSection(
       contentEl,
@@ -3196,7 +3434,6 @@ class DevHubSidebarView extends ItemView {
 
     const btns = card.createDiv({ cls: "pdh-mismatch-btns" });
 
-    // Option 1: If target incoming plugin is already installed, switch to its tab & deploy there!
     if (info.isInstalled) {
       const switchBtn = btns.createEl("button", {
         cls: "mod-cta",
@@ -3215,7 +3452,6 @@ class DevHubSidebarView extends ItemView {
         await this.render();
       });
     } else if (info.hasFullBundle) {
-      // Option 1b: If not installed yet and has manifest.json + main.js, install as a new plugin
       const installBtn = btns.createEl("button", {
         cls: "mod-cta",
         text: t("mismatchInstallNewBtn", info.incomingName || info.incomingId)
@@ -3229,7 +3465,6 @@ class DevHubSidebarView extends ItemView {
       });
     }
 
-    // Option 2: Force overwrite into active plugin anyway
     const forceBtn = btns.createEl("button", {
       cls: "is-danger-subtle",
       text: t("mismatchForceBtn")
@@ -3241,7 +3476,6 @@ class DevHubSidebarView extends ItemView {
       await this.render();
     });
 
-    // Option 3: Cancel safely
     const cancelBtn = btns.createEl("button", {
       text: t("mismatchCancelBtn")
     });
@@ -3252,15 +3486,18 @@ class DevHubSidebarView extends ItemView {
   }
 
   async openManifestEditor(pluginId) {
-    const manifest = (await this.plugin.readPluginManifest(pluginId)) || {
+    let manifest = (await this.plugin.readPluginManifest(pluginId)) || {
       id: pluginId,
       name: pluginId,
       version: "1.0.0",
-      minAppVersion: "1.5.0",
+      minAppVersion: this.plugin.settings.defaultMinAppVersion || "1.5.0",
       description: "",
       author: "",
-      isDesktopOnly: false
+      isDesktopOnly: !!this.plugin.settings.defaultIsDesktopOnly
     };
+    if (this.plugin.settings.autoFillManifestDefaults) {
+      manifest = this.plugin.applyDeveloperDefaultsToManifest(manifest, false);
+    }
     this.manifestDraft = JSON.parse(JSON.stringify(manifest));
     this.manifestRawText = JSON.stringify(this.manifestDraft, null, 2);
     this.manifestRawMode = false;
@@ -3269,7 +3506,7 @@ class DevHubSidebarView extends ItemView {
   }
 
   // ======================================================
-  // Subview: Manifest Editor & Community Validator
+  // Subview: Manifest Editor & Strict Community Validator
   // ======================================================
   async renderManifestSubView(container, pluginId) {
     const t = (k, ...a) => this.plugin.t(k, ...a);
@@ -3312,7 +3549,45 @@ class DevHubSidebarView extends ItemView {
       }
     });
 
+    // Apply Developer Profile Presets button
+    const applyProfileBtn = modeBar.createEl("button", {
+      cls: "pdh-btn-sm is-accent-ghost",
+      text: `✨ ${t("manifestApplyProfileBtn")}`
+    });
+    applyProfileBtn.addEventListener("click", async () => {
+      if (!this.plugin.hasDeveloperProfileDefaults()) {
+        new Notice(t("manifestNoProfileConfiguredNotice"));
+        return;
+      }
+      let current = this.manifestDraft;
+      if (this.manifestRawMode) {
+        try {
+          current = JSON.parse(this.manifestRawText);
+        } catch (e) {
+          new Notice(t("invalidJson"));
+          return;
+        }
+      }
+      this.manifestDraft = this.plugin.applyDeveloperDefaultsToManifest(current, true);
+      this.manifestRawText = JSON.stringify(this.manifestDraft, null, 2);
+      new Notice(t("manifestProfileAppliedNotice"));
+      await this.render();
+    });
+
     const validationBox = container.createDiv({ cls: "pdh-manifest-validation-box" });
+    let saveBtnRef = null;
+    let saveReloadBtnRef = null;
+
+    const updateSaveButtonsState = (isValid) => {
+      if (saveBtnRef) {
+        saveBtnRef.disabled = !isValid;
+        saveBtnRef.toggleClass("mod-cta", isValid);
+      }
+      if (saveReloadBtnRef) {
+        saveReloadBtnRef.disabled = !isValid;
+      }
+    };
+
     const renderValidationBox = () => {
       validationBox.empty();
       let objToCheck = this.manifestDraft;
@@ -3323,12 +3598,14 @@ class DevHubSidebarView extends ItemView {
           validationBox.removeClass("is-ok");
           validationBox.addClass("is-bad");
           validationBox.createDiv({ text: t("invalidJson") });
-          return;
+          updateSaveButtonsState(false);
+          return false;
         }
       }
 
       const res = this.plugin.validateManifest(objToCheck);
       validationBox.removeClass("is-ok", "is-bad");
+      updateSaveButtonsState(res.valid);
 
       if (res.valid && res.warnings.length === 0) {
         validationBox.addClass("is-ok");
@@ -3367,9 +3644,9 @@ class DevHubSidebarView extends ItemView {
           ul.createEl("li", { cls: "is-tip", text: `• ${tip}` });
         }
       }
-    };
 
-    renderValidationBox();
+      return res.valid;
+    };
 
     if (this.manifestRawMode) {
       const textarea = container.createEl("textarea", {
@@ -3394,8 +3671,8 @@ class DevHubSidebarView extends ItemView {
         }
       });
 
-      const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("save") });
-      saveBtn.addEventListener("click", async () => {
+      saveBtnRef = footer.createEl("button", { cls: "mod-cta", text: t("save") });
+      saveBtnRef.addEventListener("click", async () => {
         try {
           const parsed = JSON.parse(textarea.value);
           if (await this.plugin.saveManifestObject(pluginId, parsed)) {
@@ -3407,23 +3684,65 @@ class DevHubSidebarView extends ItemView {
           new Notice(t("jsonError", e.message));
         }
       });
+
+      renderValidationBox();
       return;
     }
 
+    // Structured Form Mode
     const form = container.createDiv({ cls: "pdh-card pdh-manifest-form" });
+    const maxDescLen = Math.max(50, Number(this.plugin.settings.manifestMaxDescLength) || 250);
+    const enforceMaxDesc = !!this.plugin.settings.enforceManifestMaxDesc;
 
-    const addTextField = (label, key, placeholder = "", isTextarea = false) => {
+    const getFieldError = (key, rawVal) => {
+      const val = String(rawVal ?? "").trim();
+      const requiredSet = new Set(["id", "name", "version", "minAppVersion", "author", "description"]);
+      if (requiredSet.has(key) && !val) return true;
+      if (key === "id" && val && !PLUGIN_ID_REGEX.test(val)) return true;
+      if ((key === "version" || key === "minAppVersion") && val && !SEMVER_REGEX.test(val)) return true;
+      if (key === "description" && enforceMaxDesc && val.length > maxDescLen) return true;
+      if (key !== "authorUrl" && key !== "fundingUrl" && OBSIDIAN_WORD_REGEX.test(val)) return true;
+      if (PERSIAN_CHAR_REGEX.test(val)) return true;
+      return false;
+    };
+
+    const addField = (label, key, options = {}) => {
+      const { placeholder = "", isTextarea = false, required = false } = options;
       const group = form.createDiv({ cls: "pdh-form-group" });
-      group.createEl("label", { cls: "pdh-form-label", text: label });
+      const labelRow = group.createDiv({ cls: "pdh-form-label-row" });
+
+      const labelLeft = labelRow.createSpan({ cls: "pdh-form-label-wrap" });
+      labelLeft.createSpan({ cls: "pdh-form-label", text: label });
+      if (required) {
+        labelLeft.createSpan({ cls: "pdh-req-badge", text: `* ${t("manifestRequiredBadge")}` });
+      }
+
+      let counterEl = null;
+      if (key === "description") {
+        counterEl = labelRow.createSpan({ cls: "pdh-char-counter" });
+      }
+
       const val = this.manifestDraft[key] !== undefined && this.manifestDraft[key] !== null
         ? (typeof this.manifestDraft[key] === "object" ? JSON.stringify(this.manifestDraft[key]) : String(this.manifestDraft[key]))
         : "";
 
       const input = isTextarea
-        ? group.createEl("textarea", { cls: "pdh-input-ltr pdh-manifest-textarea", placeholder })
-        : group.createEl("input", { type: "text", cls: "pdh-input-ltr", placeholder, value: val });
+        ? group.createEl("textarea", { cls: "pdh-manifest-input pdh-manifest-textarea", placeholder })
+        : group.createEl("input", { type: "text", cls: "pdh-manifest-input", placeholder, value: val });
 
       if (isTextarea) input.value = val;
+
+      const syncFieldUI = (currStr) => {
+        const hasErr = getFieldError(key, currStr);
+        input.toggleClass("is-field-error", hasErr);
+        if (counterEl) {
+          const len = currStr.trim().length;
+          counterEl.setText(t("manifestDescCounter", len, maxDescLen));
+          counterEl.toggleClass("is-over-limit", enforceMaxDesc && len > maxDescLen);
+        }
+      };
+
+      syncFieldUI(val);
 
       input.addEventListener("input", () => {
         const v = input.value;
@@ -3432,18 +3751,28 @@ class DevHubSidebarView extends ItemView {
         } else {
           this.manifestDraft[key] = v;
         }
+        syncFieldUI(v);
         renderValidationBox();
       });
     };
 
-    addTextField(t("manifestFieldId"), "id", "my-plugin-id");
-    addTextField(t("manifestFieldName"), "name", "My Plugin Name");
-    addTextField(t("manifestFieldVersion"), "version", "1.0.0");
-    addTextField(t("manifestFieldMinApp"), "minAppVersion", "1.5.0");
-    addTextField(t("manifestFieldAuthor"), "author", "username");
-    addTextField(t("manifestFieldAuthorUrl"), "authorUrl", "https://github.com/username");
-    addTextField(t("manifestFieldFundingUrl"), "fundingUrl", "https://...");
-    addTextField(t("manifestFieldDesc"), "description", "Short English description ending with a period.", true);
+    const defAuthorPlaceholder = (this.plugin.settings.defaultAuthor || "").trim() || "username";
+    const defAuthorUrlPlaceholder = (this.plugin.settings.defaultAuthorUrl || "").trim() || "https://github.com/username";
+    const defFundingPlaceholder = (this.plugin.settings.defaultFundingUrl || "").trim() || "https://...";
+    const defMinAppPlaceholder = (this.plugin.settings.defaultMinAppVersion || "").trim() || "1.5.0";
+
+    addField(t("manifestFieldId"), "id", { placeholder: "my-plugin-id", required: true });
+    addField(t("manifestFieldName"), "name", { placeholder: "My Plugin Name", required: true });
+    addField(t("manifestFieldVersion"), "version", { placeholder: "1.0.0", required: true });
+    addField(t("manifestFieldMinApp"), "minAppVersion", { placeholder: defMinAppPlaceholder, required: true });
+    addField(t("manifestFieldAuthor"), "author", { placeholder: defAuthorPlaceholder, required: true });
+    addField(t("manifestFieldDesc"), "description", {
+      placeholder: "Short English description ending with a period.",
+      isTextarea: true,
+      required: true
+    });
+    addField(t("manifestFieldAuthorUrl"), "authorUrl", { placeholder: defAuthorUrlPlaceholder });
+    addField(t("manifestFieldFundingUrl"), "fundingUrl", { placeholder: defFundingPlaceholder });
 
     const desktopWrap = form.createEl("label", { cls: "pdh-check-item" });
     const desktopCb = desktopWrap.createEl("input", { type: "checkbox" });
@@ -3454,8 +3783,8 @@ class DevHubSidebarView extends ItemView {
     desktopWrap.createSpan({ text: t("manifestFieldDesktopOnly") });
 
     const footer = container.createDiv({ cls: "pdh-json-footer" });
-    const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("save") });
-    saveBtn.addEventListener("click", async () => {
+    saveBtnRef = footer.createEl("button", { cls: "mod-cta", text: t("save") });
+    saveBtnRef.addEventListener("click", async () => {
       if (await this.plugin.saveManifestObject(pluginId, this.manifestDraft)) {
         this.draftPluginId = null;
         this.subView = null;
@@ -3463,8 +3792,8 @@ class DevHubSidebarView extends ItemView {
       }
     });
 
-    const saveReloadBtn = footer.createEl("button", { text: t("saveAndReload") });
-    saveReloadBtn.addEventListener("click", async () => {
+    saveReloadBtnRef = footer.createEl("button", { text: t("saveAndReload") });
+    saveReloadBtnRef.addEventListener("click", async () => {
       if (await this.plugin.saveManifestObject(pluginId, this.manifestDraft)) {
         this.draftPluginId = null;
         this.subView = null;
@@ -3472,6 +3801,8 @@ class DevHubSidebarView extends ItemView {
         await this.render();
       }
     });
+
+    renderValidationBox();
   }
 
   // ======================================================
@@ -3489,13 +3820,18 @@ class DevHubSidebarView extends ItemView {
     });
     head.createEl("h3", { text: t("installModalTitle") });
 
+    const defaultGhUser = this.plugin.getEffectiveGitHubUsername();
+    const ghPlaceholder = defaultGhUser
+      ? `github.com/${defaultGhUser}/repo-name`
+      : t("installGhPlaceholder");
+
     const ghBox = container.createDiv({ cls: "pdh-card pdh-install-gh-box" });
     ghBox.createDiv({ cls: "pdh-section-title", text: t("installGhTitle") });
     const ghRow = ghBox.createDiv({ cls: "pdh-repo-row" });
     const ghInput = ghRow.createEl("input", {
       type: "text",
       cls: "pdh-input-ltr",
-      placeholder: t("installGhPlaceholder"),
+      placeholder: ghPlaceholder,
       value: this.installGhUrl
     });
     ghInput.addEventListener("input", () => {
@@ -3508,10 +3844,16 @@ class DevHubSidebarView extends ItemView {
     });
     ghInstallBtn.disabled = this.isInstallingFromGh;
     ghInstallBtn.addEventListener("click", async () => {
-      if (!this.installGhUrl.trim() || this.isInstallingFromGh) return;
+      let rawVal = this.installGhUrl.trim();
+      if (!rawVal || this.isInstallingFromGh) return;
+      // If user typed just a repo slug like "my-plugin" and has a default GitHub user, expand it!
+      if (!rawVal.includes("/") && !rawVal.includes(".") && defaultGhUser) {
+        rawVal = `https://github.com/${defaultGhUser}/${rawVal}`;
+        this.installGhUrl = rawVal;
+      }
       this.isInstallingFromGh = true;
       await this.render();
-      const installedId = await this.plugin.installPluginFromGitHubUrl(this.installGhUrl);
+      const installedId = await this.plugin.installPluginFromGitHubUrl(rawVal);
       this.isInstallingFromGh = false;
       if (installedId) {
         this.subView = null;
@@ -4023,6 +4365,10 @@ class DevHubSidebarView extends ItemView {
           } else {
             this.plugin.settings.pinnedPlugins.push(p.id);
             this.plugin.settings.activePluginId = p.id;
+            if (!Object.prototype.hasOwnProperty.call(this.plugin.settings.customRepos, p.id)) {
+              const inferred = this.plugin.inferGitHubUrlFromManifest(p.id);
+              if (inferred) this.plugin.settings.customRepos[p.id] = inferred;
+            }
           }
           await this.plugin.saveSettings();
           await this.render();
@@ -4100,7 +4446,6 @@ class DevHubSidebarView extends ItemView {
 
       if (filesToWrite.length === 0) return;
 
-      // Check if incoming files belong to a DIFFERENT plugin!
       const mismatch = this.plugin.detectIncomingPluginMismatch(pluginId, filesToWrite);
       if (mismatch) {
         this.pendingMismatch = {
@@ -4256,6 +4601,114 @@ class DevHubSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
+    // --- Section: Developer Default Profile & Presets ---
+    containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secDevProfile") });
+
+    new Setting(containerEl)
+      .setName(t("setDefAuthorName"))
+      .setDesc(t("setDefAuthorDesc"))
+      .addText(text => text
+        .setPlaceholder("saeedghobadi")
+        .setValue(this.plugin.settings.defaultAuthor || "")
+        .onChange(async (value) => {
+          this.plugin.settings.defaultAuthor = value.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setDefGhUserName"))
+      .setDesc(t("setDefGhUserDesc"))
+      .addText(text => text
+        .setPlaceholder("saeedghobadi")
+        .setValue(this.plugin.settings.defaultGithubUser || "")
+        .onChange(async (value) => {
+          this.plugin.settings.defaultGithubUser = value.trim().replace(/^@/, "");
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setDefAuthorUrlName"))
+      .setDesc(t("setDefAuthorUrlDesc"))
+      .addText(text => text
+        .setPlaceholder("https://github.com/saeedghobadi")
+        .setValue(this.plugin.settings.defaultAuthorUrl || "")
+        .onChange(async (value) => {
+          this.plugin.settings.defaultAuthorUrl = value.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setDefFundingUrlName"))
+      .setDesc(t("setDefFundingUrlDesc"))
+      .addText(text => text
+        .setPlaceholder("https://reymit.ir/username")
+        .setValue(this.plugin.settings.defaultFundingUrl || "")
+        .onChange(async (value) => {
+          this.plugin.settings.defaultFundingUrl = value.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setDefMinAppName"))
+      .setDesc(t("setDefMinAppDesc"))
+      .addText(text => text
+        .setPlaceholder("1.5.0")
+        .setValue(this.plugin.settings.defaultMinAppVersion || "1.5.0")
+        .onChange(async (value) => {
+          this.plugin.settings.defaultMinAppVersion = value.trim() || "1.5.0";
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setDefDesktopOnlyName"))
+      .setDesc(t("setDefDesktopOnlyDesc"))
+      .addToggle(toggle => toggle
+        .setValue(!!this.plugin.settings.defaultIsDesktopOnly)
+        .onChange(async (value) => {
+          this.plugin.settings.defaultIsDesktopOnly = value;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setAutoFillManifestName"))
+      .setDesc(t("setAutoFillManifestDesc"))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.autoFillManifestDefaults)
+        .onChange(async (value) => {
+          this.plugin.settings.autoFillManifestDefaults = value;
+          await this.plugin.saveSettings();
+        }));
+
+    // --- Section: Manifest Validation Rules ---
+    containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secManifestRules") });
+
+    new Setting(containerEl)
+      .setName(t("setEnforceMaxDescName"))
+      .setDesc(t("setEnforceMaxDescDesc"))
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.enforceManifestMaxDesc)
+        .onChange(async (value) => {
+          this.plugin.settings.enforceManifestMaxDesc = value;
+          await this.plugin.saveSettings();
+          this.plugin.refreshView();
+        }));
+
+    new Setting(containerEl)
+      .setName(t("setMaxDescLenName"))
+      .setDesc(t("setMaxDescLenDesc"))
+      .addText(text => text
+        .setPlaceholder("250")
+        .setValue(String(this.plugin.settings.manifestMaxDescLength || 250))
+        .onChange(async (value) => {
+          const parsed = parseInt(value.trim(), 10);
+          if (!isNaN(parsed) && parsed >= 50 && parsed <= 1000) {
+            this.plugin.settings.manifestMaxDescLength = parsed;
+            await this.plugin.saveSettings();
+            this.plugin.refreshView();
+          }
+        }));
+
+    // --- Section: Workflow & File Safety ---
     containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secWorkflow") });
 
     new Setting(containerEl)
@@ -4298,6 +4751,7 @@ class DevHubSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
+    // --- Section: Backups & Rollback ---
     containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secBackups") });
 
     new Setting(containerEl)
@@ -4345,6 +4799,7 @@ class DevHubSettingTab extends PluginSettingTab {
         await this.plugin.clearAllBackups();
       }));
 
+    // --- Section: Release Export ---
     containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secExport") });
 
     if (!Platform.isMobile) {

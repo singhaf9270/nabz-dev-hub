@@ -1,9 +1,11 @@
 {
 	"id": "nabz-dev-hub",
 	"name": "Nabz Dev Hub",
-	"version": "1.0.3",
+	"version": "1.0.4",
 	"minAppVersion": "1.5.0",
-	"description": "Responsive cross-platform sidebar developer hub for plugins: collapsible accordion sections, plugin mismatch guard, GitHub downloader & installer, manifest validator, external editor launcher, Hot Reload watcher, ZIP/file installer, backups & rollback.",
+	"description": "Cross-platform sidebar developer hub for plugins: default developer profile presets, GitHub installer, manifest validator, external editor launcher, Hot Reload watcher, ZIP/file deployment, backups & rollback.",
 	"author": "saeedghobadi",
-	"isDesktopOnly": false
+	"isDesktopOnly": false,
+	"authorUrl": "https://github.com/singhaf9270",
+	"fundingUrl": "https://reymit.ir/singhaf9270"
 }
