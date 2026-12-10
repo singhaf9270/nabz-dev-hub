@@ -1,9 +1,9 @@
 {
-  "id": "nabz-dev-hub",
-  "name": "Nabz Dev Hub",
-  "version": "1.0.2",
-  "minAppVersion": "1.5.0",
-  "description": "Bilingual developer hub for plugins: Drag & Drop / ZIP updates, GitHub version checker, version stepper, backups & rollback, and quick reload.",
-  "author": "saeedghobadi",
-  "isDesktopOnly": true
+	"id": "nabz-dev-hub",
+	"name": "Nabz Dev Hub",
+	"version": "1.0.3",
+	"minAppVersion": "1.5.0",
+	"description": "Responsive cross-platform sidebar developer hub for plugins: collapsible accordion sections, plugin mismatch guard, GitHub downloader & installer, manifest validator, external editor launcher, Hot Reload watcher, ZIP/file installer, backups & rollback.",
+	"author": "saeedghobadi",
+	"isDesktopOnly": false
 }
