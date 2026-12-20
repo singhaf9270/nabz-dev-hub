@@ -11,13 +11,17 @@
 
 Nabz helps plugin developers manage the repetitive parts of their workflow from one place. Pin the plugins you are working on, replace files by dragging them into the app, check versions on GitHub, adjust semantic versions, create local backups, roll back to a previous copy, and prepare release files.
 
-Nabz is a **desktop-only** plugin. It uses local filesystem access and desktop integration to work with installed plugin folders.
+Nabz supports desktop and mobile workflows for plugin management. The **Source Project Builder** is desktop-only because it runs Node.js and npm commands and accesses local source folders.
 
 ### Features at a glance
 
 - **Multi-plugin workspace:** pin the installed plugins you are currently developing and switch between them.
 - **Drag & Drop updates:** drop individual files or a ZIP archive to replace files in the selected plugin.
-- **ZIP extraction:** extract the files from a release archive before installing them.
+- **ZIP extraction:** inspect and extract nested project trees, with path-traversal protection.
+- **Source project builder (desktop):** detect ZIP archives containing `package.json`, install dependencies, optionally run tests, build the plugin, and install the generated files.
+- **Local source workflow (desktop):** build directly from a source folder, remember its location, and rebuild/reinstall from the plugin editor.
+- **Live build log:** follow install, test, build, and deployment output; cancel a running build, copy its log, or open the source folder.
+- **Node/npm discovery (macOS):** add common Homebrew, NVM, Volta, and fnm locations to the build environment.
 - **GitHub version checker:** check the latest GitHub Release, tag, or repository manifest and compare it with the installed version.
 - **Semantic version stepper:** adjust Major, Minor, and Patch independently.
 - **Automatic and manual backups:** keep recoverable copies before updates or whenever you choose.
@@ -55,7 +59,7 @@ When a packaged release is available:
    `<Vault>/.obsidian/plugins/nabz-dev-hub/`
 5. Enable Nabz from **Settings → Community plugins**.
 
-> **Important:** Nabz is currently marked as desktop-only. It is not intended to run on mobile.
+> **Note:** plugin management remains available on supported mobile workflows. Source-project building and local-folder selection require the desktop app; dropping a source ZIP on mobile displays guidance instead.
 
 ---
 
@@ -149,9 +153,33 @@ Recognized filenames:
 
 For other filenames, the rename dialog suggests a standard name based on the file extension. Review the suggested name before confirming.
 
-**ZIP behavior:** Nabz extracts files from the archive and processes the files found at the archive's top level (including a single enclosing folder). Keep the release files together at the archive root or inside one enclosing folder.
+**ZIP behavior:** Nabz can inspect the complete nested archive tree. Release archives containing ready-to-install plugin files can still be processed directly. If an archive contains a source project (for example, `package.json` and source files but no ready-built `main.js`), the desktop Source Project Builder can install dependencies and build it before installation. ZIP paths are validated to block unsafe traversal paths.
 
-### 5. Backup and rollback
+### 5. Source project builder (desktop)
+
+Nabz can turn a plugin source project into an installable plugin without requiring you to build it manually first.
+
+**Build automatically from a ZIP**
+
+1. Open **+ Install Plugin** or use the drop zone of an active plugin.
+2. Drop a source ZIP containing `package.json` and source files. A source project is detected when it does not already contain a ready-built `main.js`.
+3. Nabz extracts the complete folder tree (including directories such as `src/` and files such as `tsconfig.json` and `esbuild.config.mjs`) into the configured build workspace.
+4. On desktop, Nabz runs `npm install`, optionally `npm test`, and `npm run build`.
+5. The generated `main.js`, `manifest.json`, and `styles.css` are installed or used to replace the selected plugin, which is then activated/reloaded as appropriate.
+
+**Build from a local source folder**
+
+In **+ Install Plugin**, choose or enter a local source-folder path to build and install it directly. Nabz remembers the source path for installed plugins. In **Editor & Files**, use **Build & Reinstall** to repeat the workflow or **Source Folder** to open the project in your file manager/editor.
+
+**Live build log**
+
+The build panel shows the current step and live terminal output. You can cancel a running build, copy the log, or open the source folder. The panel is responsive; mobile users receive a desktop-only guidance message for source builds.
+
+**macOS Node/npm discovery**
+
+Electron apps may not inherit the same shell `PATH` as Terminal. Nabz checks common locations such as `/opt/homebrew/bin`, `/usr/local/bin`, NVM version directories, `~/.volta/bin`, and `~/.fnm`. You can also specify custom Node/npm paths in settings and use **Test Node & npm** to verify the environment.
+
+### 6. Backup and rollback
 
 Nabz stores backups separately for each plugin inside its own data directory.
 
@@ -182,7 +210,7 @@ The maximum number of backups per plugin is configurable. When the limit is exce
 
 > **Good practice:** before restoring or deleting backups, consider making a manual backup of the current working state.
 
-### 6. Action buttons
+### 7. Action buttons
 
 | Action | What it does |
 | --- | --- |
@@ -195,7 +223,7 @@ The maximum number of backups per plugin is configurable. When the limit is exce
 | **Manual Backup** | Creates a backup snapshot immediately. |
 | **Reset data.json** | Saves the current file as a dated, restorable backup shown in the Backups section, removes the active `data.json`, and reloads the plugin. |
 
-### 7. Exporting a release bundle
+### 8. Exporting a release bundle
 
 Use **Export Release** to prepare files for publishing.
 
@@ -238,6 +266,17 @@ Open **Settings → Nabz** to configure the following options.
 | Auto-reload after drop or restore | Reload the selected plugin after a file replacement or restore. |
 
 The main workspace also has quick checkboxes for automatic backup and automatic reload.
+
+### Source Build & Automation (desktop)
+
+| Setting | Description |
+| --- | --- |
+| Auto-build source ZIPs | Enable or disable automatic building when a source-project ZIP is detected. |
+| Build/extraction directory | Choose the workspace used to extract and build source archives; the default is `~/Nabz-Builds`. |
+| Keep source after build | Retain extracted source projects for editing in VS Code and faster rebuilds. |
+| Run `npm test` before install | Optionally run the project's test script before building/installing. |
+| Custom Node/npm paths | Override the discovered Node.js and npm executables. |
+| Test Node & npm | Check that the configured build environment is available and display detected versions. |
 
 ### Backups & Rollback
 
@@ -284,10 +323,17 @@ If the status bar is enabled, it displays the active plugin name and version. Cl
 - For a private or non-standard source, use a direct manifest URL if it is accessible without authentication.
 - Use the refresh button to retry.
 
-**A dropped ZIP does not update the plugin**
+**A source ZIP does not build**
 
-- Confirm that the archive contains the plugin files at its root or inside one enclosing folder.
-- Make sure the archive is a valid ZIP and that the desktop environment has a compatible extraction utility available.
+- Confirm that it contains a valid `package.json` and a build script named `build`.
+- Check that Node.js and npm are installed; use **Test Node & npm** in Nabz settings.
+- Review the live build log for dependency, test, or build errors.
+- Source builds require the desktop app.
+
+**A ready-to-install ZIP does not update the plugin**
+
+- Confirm that the archive contains `main.js` and `manifest.json` at its root or within a single enclosing folder.
+- Make sure the archive is a valid ZIP.
 
 **The plugin does not reflect replaced files**
 
@@ -308,7 +354,8 @@ If the status bar is enabled, it displays the active plugin name and version. Cl
 
 ## Compatibility and notes
 
-- **Platform:** desktop only (`isDesktopOnly: true`).
+- **Platform:** desktop and mobile plugin-management workflows; source-project building is desktop-only.
+
 - **Minimum application version:** 1.4.0.
 - **Network:** GitHub version checks require an internet connection.
 - **Local access:** file replacement, backups, restore, and export operate on local plugin folders.
@@ -335,9 +382,7 @@ See the repository's license information.
 
 ## نبض چیست؟
 
-نبض یک میزکار دوزبانه برای توسعه‌دهندگان پلاگین است. با آن می‌توانی پلاگین‌های در حال توسعه را در یک فهرست نگه داری، فایل‌های جدید را با کشیدن و رها کردن جایگزین کنی، نسخه GitHub را بررسی کنی، شماره نسخه را تغییر بدهی، از فایل‌ها بکاپ بگیری و در صورت نیاز به نسخه قبلی برگردی.
-
-نبض **فقط برای نسخه دسکتاپ** طراحی شده و برای کار با فایل‌های پلاگین به دسترسی فایل‌سیستم نیاز دارد.
+نبض یک میزکار دوزبانه برای توسعه‌دهندگان پلاگین است. با آن می‌توانی پلاگین‌های در حال توسعه را مدیریت کنی، فایل‌ها را جایگزین کنی، نسخه GitHub را بررسی کنی، بکاپ بگیری و به نسخه قبلی برگردی. مدیریت پلاگین در گردش‌کارهای پشتیبانی‌شده دسکتاپ و موبایل در دسترس است؛ اما ساخت پروژه سورس به Node.js، npm و دسترسی به پوشه‌های محلی نیاز دارد و فقط در دسکتاپ انجام می‌شود.
 
 ## نصب
 
@@ -379,7 +424,7 @@ See the repository's license information.
 - `versions.json` — نسخه‌های سازگار
 - `data.json` — داده‌ها و تنظیمات پلاگین
 
-در فایل ZIP بهتر است فایل‌های اصلی در ریشه آرشیو یا داخل یک پوشه واحد قرار داشته باشند.
+نبض اکنون ساختار کامل و تو‌در‌توی ZIP را نیز می‌خواند و مسیرهای ناامن را برای جلوگیری از خروج از پوشه استخراج رد می‌کند. اگر ZIP شامل فایل‌های آماده پلاگین باشد، آن‌ها نصب می‌شوند. اگر آرشیو شامل سورس پروژه، `package.json` و فایل‌های کد باشد و `main.js` آماده نداشته باشد، می‌توان آن را در دسکتاپ به‌صورت خودکار بیلد کرد.
 
 ## بررسی نسخه GitHub
 
@@ -404,6 +449,30 @@ See the repository's license information.
 با دکمه‌های + و − هر بخش را تغییر بده و سپس **Save** را بزن. شماره نسخه در `manifest.json` ذخیره می‌شود. اگر `versions.json` وجود داشته باشد، ورودی نسخه جدید نیز در آن ثبت یا به‌روزرسانی می‌شود.
 
 توجه: تغییر نسخه به‌تنهایی هیچ Commit، Tag یا Releaseای در GitHub ایجاد نمی‌کند.
+
+## ساخت و نصب پروژه سورس (فقط دسکتاپ)
+
+نبض می‌تواند پروژه سورس پلاگین را مستقیماً به نسخه قابل نصب تبدیل کند.
+
+**بیلد خودکار از ZIP**
+
+1. در بخش **+ نصب پلاگین** یا Dropzone پلاگین فعال، فایل ZIP سورس را رها کن.
+2. اگر آرشیو دارای `package.json` و فایل‌های سورس باشد و `main.js` آماده نداشته باشد، نبض آن را به‌عنوان پروژه سورس تشخیص می‌دهد.
+3. ساختار کامل پوشه‌ها، از جمله `src/` و فایل‌هایی مانند `tsconfig.json` و `esbuild.config.mjs` استخراج و تحلیل می‌شود.
+4. نبض در دسکتاپ دستورهای `npm install`، در صورت فعال بودن `npm test` و سپس `npm run build` را اجرا می‌کند.
+5. فایل‌های خروجی `main.js`، `manifest.json` و `styles.css` نصب یا جایگزین می‌شوند و پلاگین فعال/ریلود می‌شود.
+
+**بیلد از پوشه سورس محلی**
+
+در صفحه **+ نصب پلاگین** می‌توانی مسیر پوشه سورس را انتخاب یا وارد کنی و مستقیم بیلد و نصب کنی. مسیر سورس هر پلاگین ذخیره می‌شود؛ در بخش **ادیتور و فایل‌ها** نیز دکمه **بیلد و نصب مجدد** برای اجرای دوباره فرایند و **پوشه سورس** برای بازکردن پوشه در دسترس است.
+
+**لاگ زنده بیلد**
+
+پنل بیلد، مرحله جاری و خروجی زنده ترمینال را نمایش می‌دهد. امکان توقف بیلد، کپی لاگ و بازکردن پوشه سورس وجود دارد. رابط پنل واکنش‌گراست؛ در موبایل برای عملیات ساخت سورس پیام راهنمای دسکتاپ نمایش داده می‌شود.
+
+**شناسایی Node و npm در macOS**
+
+چون Electron ممکن است PATH ترمینال را دریافت نکند، نبض مسیرهای رایج Homebrew، NVM، Volta و fnm را بررسی می‌کند. همچنین می‌توان مسیر سفارشی Node/npm را تعیین کرد و با گزینه **تست Node و npm** آماده‌بودن محیط را سنجید.
 
 ## بکاپ و بازگردانی
 
@@ -492,10 +561,21 @@ See the repository's license information.
 
 **خروجی ZIP ساخته نمی‌شود:** خروجی پوشه‌ای را انتخاب کن یا وجود ابزار `zip` در سیستم دسکتاپ را بررسی کن.
 
+## ساخت و بیلد خودکار سورس در تنظیمات
+
+در بخش تنظیمات نبض، قسمت **ساخت و بیلد خودکار سورس (دسکتاپ)** این گزینه‌ها را دارد:
+
+- فعال یا غیرفعال‌کردن بیلد خودکار ZIPهای سورس
+- تعیین مسیر استخراج و بیلد؛ مقدار پیش‌فرض `~/Nabz-Builds` است
+- نگهداری پوشه سورس پس از بیلد برای ویرایش در VS Code و بیلد مجدد سریع
+- اجرای اختیاری `npm test` پیش از نصب
+- تعیین مسیر سفارشی Node و npm
+- اجرای **تست Node و npm** برای نمایش نسخه‌های شناسایی‌شده و بررسی آماده‌بودن محیط
+
 ## مشخصات فنی
 
-- پلتفرم: دسکتاپ
-- حداقل نسخه برنامه: 1.4.0
+- پلتفرم: مدیریت پلاگین در دسکتاپ و گردش‌کارهای پشتیبانی‌شده موبایل؛ بیلد سورس فقط دسکتاپ
+- حداقل نسخه برنامه: 1.5.0
 - اتصال اینترنت: برای بررسی نسخه GitHub لازم است
 - عملیات جایگزینی، بکاپ، بازگردانی و خروجی روی فایل‌های محلی انجام می‌شوند
 - نبض به‌روزرسانی‌ها را خودکار نصب و Release را خودکار منتشر نمی‌کند
