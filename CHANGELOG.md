@@ -2,7 +2,7 @@
 
 All notable changes to Nabz Dev Hub are documented here.
 
-## Unreleased
+## [1.0.5] - 2026-12-20
 
 ### Added
 - Full recursive ZIP project-tree extraction and analysis, including nested source directories and project configuration files.
