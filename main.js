@@ -56,7 +56,14 @@ const DEFAULT_SETTINGS = {
   exportAsZip: true,
   collapsedSections: Object.assign({}, DEFAULT_COLLAPSED_SECTIONS),
   customRepos: {},
-  customCommunityUrls: {}
+  customCommunityUrls: {},
+  // Source Project Builder (Desktop)
+  autoBuildSourceZip: true,
+  buildWorkDir: "~/Nabz-Builds",
+  keepSourceAfterBuild: true,
+  runTestsBeforeInstall: false,
+  customNodeBinPath: "",
+  customSourceDirs: {}
 };
 
 // ======================================================
@@ -200,6 +207,159 @@ async function extractZipBuffer(arrayBuffer) {
   }
 
   return files;
+}
+
+async function extractZipTreeBuffer(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder("utf-8");
+
+  let eocdOffset = -1;
+  const minScan = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= minScan; i--) {
+    if (
+      bytes[i] === 0x50 &&
+      bytes[i + 1] === 0x4b &&
+      bytes[i + 2] === 0x05 &&
+      bytes[i + 3] === 0x06
+    ) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  if (eocdOffset === -1) {
+    throw new Error("Invalid ZIP archive (EOCD header not found).");
+  }
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+
+  const rawEntries = [];
+  let ptr = cdOffset;
+
+  for (let idx = 0; idx < totalEntries && ptr + 46 <= bytes.length; idx++) {
+    const sig = view.getUint32(ptr, true);
+    if (sig !== 0x02014b50) break;
+
+    const method = view.getUint16(ptr + 10, true);
+    const compressedSize = view.getUint32(ptr + 20, true);
+    const nameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localHeaderOffset = view.getUint32(ptr + 42, true);
+
+    const entryPath = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen)).replace(/\\/g, "/");
+    ptr += 46 + nameLen + extraLen + commentLen;
+
+    if (!entryPath || entryPath.endsWith("/") || entryPath.includes("__MACOSX")) continue;
+    const basePart = entryPath.split("/").pop();
+    if (basePart === ".DS_Store") continue;
+
+    if (localHeaderOffset + 30 > bytes.length) continue;
+    const localSig = view.getUint32(localHeaderOffset, true);
+    if (localSig !== 0x04034b50) continue;
+
+    const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
+
+    if (dataEnd > bytes.length) continue;
+    const compressedSlice = bytes.subarray(dataStart, dataEnd);
+
+    let fileData;
+    if (method === 0) {
+      fileData = new Uint8Array(compressedSlice);
+    } else if (method === 8) {
+      fileData = await inflateRawBytes(compressedSlice);
+    } else {
+      throw new Error(`Unsupported ZIP compression method (${method}) for ${entryPath}`);
+    }
+
+    rawEntries.push({ entryPath, data: fileData });
+  }
+
+  const topSegments = new Set(
+    rawEntries
+      .map(e => e.entryPath.split("/")[0])
+      .filter(Boolean)
+  );
+  const allHaveSlash = rawEntries.length > 0 && rawEntries.every(e => e.entryPath.includes("/"));
+  const stripPrefix = (allHaveSlash && topSegments.size === 1)
+    ? Array.from(topSegments)[0] + "/"
+    : "";
+
+  const entries = [];
+  for (const item of rawEntries) {
+    let cleanRel = stripPrefix && item.entryPath.startsWith(stripPrefix)
+      ? item.entryPath.slice(stripPrefix.length)
+      : item.entryPath;
+
+    cleanRel = cleanRel.replace(/^\/+/, "").trim();
+    if (!cleanRel) continue;
+    // Zip-Slip guard: reject path traversal segments
+    const segs = cleanRel.split("/");
+    if (segs.some(s => s === ".." || s === "")) continue;
+
+    entries.push({ path: cleanRel, data: item.data });
+  }
+
+  return entries;
+}
+
+function analyzeZipTreeEntries(entries) {
+  const rootMap = new Map();
+  let hasSrcDir = false;
+  for (const e of entries) {
+    if (!e.path.includes("/")) {
+      rootMap.set(e.path, e.data);
+    } else if (e.path.startsWith("src/")) {
+      hasSrcDir = true;
+    }
+  }
+  const hasManifest = rootMap.has("manifest.json");
+  const hasMainJs = rootMap.has("main.js");
+  const hasPackageJson = rootMap.has("package.json");
+
+  let manifestObj = null;
+  if (hasManifest) {
+    try {
+      manifestObj = JSON.parse(new TextDecoder("utf-8").decode(rootMap.get("manifest.json")));
+    } catch (e) {}
+  }
+
+  let packageObj = null;
+  if (hasPackageJson) {
+    try {
+      packageObj = JSON.parse(new TextDecoder("utf-8").decode(rootMap.get("package.json")));
+    } catch (e) {}
+  }
+
+  const hasBuildScript = !!(packageObj && packageObj.scripts && packageObj.scripts.build);
+  const isSourceProject = hasPackageJson && (!hasMainJs && (hasBuildScript || hasSrcDir));
+  const canAlsoBuild = hasPackageJson && (hasBuildScript || hasSrcDir);
+
+  const rootFiles = [];
+  for (const [name, data] of rootMap.entries()) {
+    if (!name.startsWith(".")) {
+      rootFiles.push({ name, data });
+    }
+  }
+
+  return {
+    entries,
+    rootFiles,
+    hasManifest,
+    hasMainJs,
+    hasPackageJson,
+    hasBuildScript,
+    hasSrcDir,
+    isSourceProject,
+    canAlsoBuild,
+    manifestObj,
+    packageObj
+  };
 }
 
 function buildZipBuffer(files) {
@@ -565,7 +725,63 @@ const TRANSLATIONS = {
     setMobileExportDirName: "پوشه خروجی Release در والت (موبایل)",
     setMobileExportDirDesc: "پوشه‌ای داخل والت که فایل ZIP انتشار در موبایل آنجا ذخیره می‌شود.",
     setExportZipName: "خروجی به صورت فایل ZIP",
-    setExportZipDesc: "در صورت فعال بودن، فایل‌های Release به صورت یک فایل .zip آماده می‌شوند."
+    setExportZipDesc: "در صورت فعال بودن، فایل‌های Release به صورت یک فایل .zip آماده می‌شوند." ,
+    // Source Builder
+    secBuildTitle: "ساخت و بیلد خودکار (Source Builder)",
+    installDropSubBuilder: "main.js • manifest.json • styles.css • *.zip (بسته آماده یا سورس پروژه TypeScript)",
+    dropSubBuilder: "main.js • styles.css • manifest.json • *.zip (آماده یا سورس TypeScript)",
+    installLocalSrcTitle: "بیلد و نصب مستقیم از پوشه سورس محلی (دسکتاپ)",
+    installLocalSrcPlaceholder: "~/Projects/my-plugin-source",
+    installLocalSrcBrowse: "انتخاب پوشه",
+    installLocalSrcBtn: "بیلد و نصب",
+    buildDetectedNotice: (name) => `🛠️ پروژه سورس «${name}» شناسایی شد — شروع بیلد خودکار...`,
+    buildDesktopOnlyNotice: "⚠️ بیلد سورس TypeScript (اجرای npm run build) فقط در نسخه دسکتاپ (مک، ویندوز، لینوکس) امکان‌پذیر است.",
+    buildAlreadyRunning: "⏳ یک عملیات بیلد هم‌اکنون در حال اجراست. لطفاً صبر کن یا آن را لغو کن.",
+    buildStatusRunning: "در حال بیلد...",
+    buildStatusSuccess: "بیلد موفق",
+    buildStatusError: "خطا در بیلد",
+    buildStatusCancelled: "لغو شد",
+    buildStepExtracting: "استخراج فایل‌های سورس...",
+    buildStepNpmInstall: "نصب وابستگی‌ها (npm install)...",
+    buildStepNpmTest: "اجرای تست‌ها (npm test)...",
+    buildStepNpmBuild: "ساخت نسخه نهایی (npm run build)...",
+    buildStepDeploying: "نصب و فعال‌سازی در ابسیدین...",
+    buildStepDone: "بیلد و نصب با موفقیت انجام شد!",
+    buildBtnCancel: "توقف بیلد",
+    buildBtnCopyLog: "کپی لاگ",
+    buildBtnOpenSrc: "پوشه سورس",
+    buildBtnDismiss: "بستن",
+    buildLogCopied: "📋 لاگ بیلد در کلیپ‌بورد کپی شد.",
+    buildCancelledNotice: "🛑 عملیات بیلد متوقف شد.",
+    buildFailedNotice: (msg) => `❌ خطا در بیلد پروژه: ${msg}`,
+    buildSuccessNotice: (name, sec) => `🛠️ بیلد «${name}» با موفقیت انجام شد (${sec} ثانیه).`,
+    buildMissingOutput: "پس از اتمام بیلد، فایل main.js یا manifest.json ساخته نشد.",
+    buildNpmNotFound: "دستور npm پیدا نشد. مطمئن شو Node.js نصب است یا مسیر bin آن را در تنظیمات نبض وارد کن.",
+    buildNoPackageJson: "فایل package.json در پوشه انتخاب‌شده پیدا نشد.",
+    btnBuildFromSource: "بیلد و نصب مجدد",
+    btnBuildFromSourceTooltip: "اجرای npm run build از پوشه سورس متصل و جایگزینی خودکار در پلاگین",
+    btnLinkSourceDir: "اتصال پوشه سورس",
+    btnOpenSourceDir: "پوشه سورس",
+    sourceDirLinkedNotice: (dir) => `🔗 پوشه سورس متصل شد: ${dir}`,
+    sourceDirMissingNotice: "⚠️ هنوز پوشه سورس محلی برای این پلاگین ثبت نشده است. پوشه سورس را انتخاب کن.",
+    sourceDirNotFoundOnDisk: (dir) => `❌ پوشه سورس روی سیستم پیدا نشد: ${dir}`,
+    btnForceReinstallDeps: "نصب مجدد node_modules",
+    secBuilderSettings: "ساخت و بیلد خودکار سورس (دسکتاپ)",
+    setAutoBuildZipName: "بیلد خودکار فایل‌های ZIP سورس پروژه",
+    setAutoBuildZipDesc: "اگر فایل ZIP شامل package.json و سورس کد (بدون main.js) باشد، نبض به‌صورت خودکار npm install و npm run build را اجرا کرده و نصب می‌کند.",
+    setBuildWorkDirName: "مسیر ذخیره و بیلد پروژه‌های ZIP",
+    setBuildWorkDirDesc: "پوشه‌ای روی سیستم که سورس فایل‌های ZIP در آن استخراج و بیلد می‌شوند (مثلاً ~/Nabz-Builds).",
+    setKeepSourceName: "نگهداری پوشه سورس پس از بیلد",
+    setKeepSourceDesc: "در صورت فعال بودن، پوشه سورس نگه‌داشته می‌شود تا هر زمان با یک کلیک دوباره بیلد کنی یا در VS Code ویرایش نمایی.",
+    setRunTestsName: "اجرای تست‌ها (npm test) قبل از نصب",
+    setRunTestsDesc: "اگر در package.json اسکریپت test وجود داشت، پیش از نصب آن را اجرا کند.",
+    setCustomNodePathName: "مسیر سفارشی Node / npm (اختیاری)",
+    setCustomNodePathDesc: "اگر Node/npm به‌طور خودکار پیدا نشد، مسیر پوشه bin را وارد کن (در مک معمولاً /opt/homebrew/bin).",
+    setTestNodeName: "بررسی وضعیت Node.js و npm",
+    setTestNodeDesc: "تست می‌کند که آیا نبض می‌تواند npm را برای بیلد خودکار اجرا کند یا نه.",
+    btnTestNode: "تست Node و npm",
+    nodeCheckSuccess: (nodeV, npmV) => `✅ آماده بیلد! Node ${nodeV} • npm ${npmV}`,
+    nodeCheckFailed: (err) => `❌ npm در دسترس نیست: ${err}`
   },
   en: {
     appName: "Nabz",
@@ -836,7 +1052,63 @@ const TRANSLATIONS = {
     setMobileExportDirName: "Mobile Vault Release Folder",
     setMobileExportDirDesc: "Folder inside your vault where release ZIP bundles are saved on mobile.",
     setExportZipName: "Export Release as ZIP",
-    setExportZipDesc: "Package main.js, manifest.json, and styles.css into a single .zip file."
+    setExportZipDesc: "Package main.js, manifest.json, and styles.css into a single .zip file." ,
+    // Source Builder
+    secBuildTitle: "Source Project Builder",
+    installDropSubBuilder: "main.js • manifest.json • styles.css • *.zip (prebuilt bundle or TypeScript source ZIP)",
+    dropSubBuilder: "main.js • styles.css • manifest.json • *.zip (prebuilt or TypeScript source ZIP)",
+    installLocalSrcTitle: "Build & Install from Local Source Folder (Desktop)",
+    installLocalSrcPlaceholder: "~/Projects/my-plugin-source",
+    installLocalSrcBrowse: "Browse Folder",
+    installLocalSrcBtn: "Build & Install",
+    buildDetectedNotice: (name) => `🛠️ Source project "${name}" detected — starting automatic build...`,
+    buildDesktopOnlyNotice: "⚠️ Building TypeScript source projects (npm run build) is only supported on Desktop (macOS, Windows, Linux).",
+    buildAlreadyRunning: "⏳ A build is already running. Please wait or cancel it first.",
+    buildStatusRunning: "Building...",
+    buildStatusSuccess: "Build Succeeded",
+    buildStatusError: "Build Failed",
+    buildStatusCancelled: "Cancelled",
+    buildStepExtracting: "Extracting source archive...",
+    buildStepNpmInstall: "Installing dependencies (npm install)...",
+    buildStepNpmTest: "Running tests (npm test)...",
+    buildStepNpmBuild: "Building production bundle (npm run build)...",
+    buildStepDeploying: "Installing & reloading plugin...",
+    buildStepDone: "Build & deployment complete!",
+    buildBtnCancel: "Cancel Build",
+    buildBtnCopyLog: "Copy Log",
+    buildBtnOpenSrc: "Open Source",
+    buildBtnDismiss: "Close",
+    buildLogCopied: "📋 Build log copied to clipboard.",
+    buildCancelledNotice: "🛑 Build cancelled.",
+    buildFailedNotice: (msg) => `❌ Build failed: ${msg}`,
+    buildSuccessNotice: (name, sec) => `🛠️ Built "${name}" successfully (${sec}s).`,
+    buildMissingOutput: "Build finished, but main.js or manifest.json was not produced.",
+    buildNpmNotFound: "Could not find npm. Ensure Node.js is installed or set its bin folder in Nabz settings.",
+    buildNoPackageJson: "No package.json found in the selected folder.",
+    btnBuildFromSource: "Build & Deploy",
+    btnBuildFromSourceTooltip: "Run npm run build in the linked source folder and deploy automatically",
+    btnLinkSourceDir: "Link Source Folder",
+    btnOpenSourceDir: "Source Folder",
+    sourceDirLinkedNotice: (dir) => `🔗 Linked source folder: ${dir}`,
+    sourceDirMissingNotice: "⚠️ No local source folder is linked for this plugin yet. Select one first.",
+    sourceDirNotFoundOnDisk: (dir) => `❌ Source folder not found on disk: ${dir}`,
+    btnForceReinstallDeps: "Reinstall node_modules",
+    secBuilderSettings: "Source Project Builder (Desktop)",
+    setAutoBuildZipName: "Auto-build source project ZIPs",
+    setAutoBuildZipDesc: "When a dropped ZIP contains package.json and source files (without main.js), automatically run npm install & npm run build before installing.",
+    setBuildWorkDirName: "Source ZIP Build Directory",
+    setBuildWorkDirDesc: "Directory where dropped source ZIPs are extracted and built (e.g., ~/Nabz-Builds).",
+    setKeepSourceName: "Keep extracted source folder after build",
+    setKeepSourceDesc: "Keep the extracted source directory so you can edit it in VS Code and rebuild with one click.",
+    setRunTestsName: "Run npm test before installing",
+    setRunTestsDesc: "If package.json defines a test script, run it before deploying the build.",
+    setCustomNodePathName: "Custom Node / npm bin Path (Optional)",
+    setCustomNodePathDesc: "Override the folder containing node & npm if not auto-detected (e.g., /opt/homebrew/bin on Apple Silicon Mac).",
+    setTestNodeName: "Check Node.js & npm Availability",
+    setTestNodeDesc: "Verify that Nabz can invoke npm for automatic source builds.",
+    btnTestNode: "Test Node & npm",
+    nodeCheckSuccess: (nodeV, npmV) => `✅ Ready to build! Node ${nodeV} • npm ${npmV}`,
+    nodeCheckFailed: (err) => `❌ npm unavailable: ${err}`
   }
 };
 
@@ -847,6 +1119,8 @@ class NabzDevHub extends Plugin {
     this.manifestCache = {};
     this.communityRegistryCache = null;
     this.watchers = new Map();
+    this.activeBuild = null;
+    this.lastBuildState = null;
 
     await this.seedMissingCustomRepos();
 
@@ -882,6 +1156,7 @@ class NabzDevHub extends Plugin {
   }
 
   onunload() {
+    this.cancelActiveBuild(true);
     this.stopAllWatchers();
     if (this.statusBarEl) this.statusBarEl.empty();
   }
@@ -893,8 +1168,21 @@ class NabzDevHub extends Plugin {
       const fs = req("fs");
       const path = req("path");
       const os = req("os");
+      const cp = req("child_process");
       const electron = req("electron");
-      return { fs, path, os, shell: electron ? electron.shell : null };
+      let remoteDialog = null;
+      try {
+        const remote = electron && electron.remote ? electron.remote : req("@electron/remote");
+        if (remote && remote.dialog) remoteDialog = remote.dialog;
+      } catch (e) {}
+      return {
+        fs,
+        path,
+        os,
+        cp,
+        shell: electron ? electron.shell : null,
+        dialog: remoteDialog
+      };
     } catch (e) {
       return null;
     }
@@ -946,6 +1234,9 @@ class NabzDevHub extends Plugin {
     }
     if (!this.settings.customCommunityUrls || typeof this.settings.customCommunityUrls !== "object") {
       this.settings.customCommunityUrls = {};
+    }
+    if (!this.settings.customSourceDirs || typeof this.settings.customSourceDirs !== "object") {
+      this.settings.customSourceDirs = {};
     }
     this.settings.collapsedSections = Object.assign(
       {},
@@ -2242,6 +2533,536 @@ class NabzDevHub extends Plugin {
     }
   }
 
+
+  // ======================================================
+  // Desktop Source Project Builder (npm install + npm run build)
+  // ======================================================
+
+  expandHomePath(bridge, rawPath) {
+    const trimmed = String(rawPath || "").trim();
+    if (!trimmed) return "";
+    if (trimmed === "~") return bridge.os.homedir();
+    if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+      return bridge.path.join(bridge.os.homedir(), trimmed.slice(2));
+    }
+    return trimmed;
+  }
+
+  buildEnhancedEnv(bridge) {
+    const env = Object.assign({}, process.env);
+    const sep = process.platform === "win32" ? ";" : ":";
+    const extraDirs = [];
+
+    const customBin = this.expandHomePath(bridge, this.settings.customNodeBinPath || "");
+    if (customBin) extraDirs.push(customBin);
+
+    const home = bridge.os.homedir();
+    if (process.platform === "darwin") {
+      extraDirs.push(
+        "/opt/homebrew/bin",
+        "/opt/homebrew/sbin",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        bridge.path.join(home, ".volta", "bin"),
+        bridge.path.join(home, ".asdf", "shims"),
+        bridge.path.join(home, ".fnm", "current", "bin"),
+        bridge.path.join(home, ".nodenv", "shims")
+      );
+      // Scan nvm installed node versions and pick the highest version first
+      try {
+        const nvmDir = bridge.path.join(home, ".nvm", "versions", "node");
+        if (bridge.fs.existsSync(nvmDir)) {
+          const vers = bridge.fs.readdirSync(nvmDir)
+            .filter(v => /^v\d+/.test(v))
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+          for (const v of vers) {
+            extraDirs.push(bridge.path.join(nvmDir, v, "bin"));
+          }
+        }
+      } catch (e) {}
+    } else if (process.platform === "linux") {
+      extraDirs.push(
+        "/usr/local/bin",
+        "/usr/bin",
+        bridge.path.join(home, ".volta", "bin"),
+        bridge.path.join(home, ".asdf", "shims")
+      );
+      try {
+        const nvmDir = bridge.path.join(home, ".nvm", "versions", "node");
+        if (bridge.fs.existsSync(nvmDir)) {
+          const vers = bridge.fs.readdirSync(nvmDir)
+            .filter(v => /^v\d+/.test(v))
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+          for (const v of vers) {
+            extraDirs.push(bridge.path.join(nvmDir, v, "bin"));
+          }
+        }
+      } catch (e) {}
+    } else if (process.platform === "win32") {
+      extraDirs.push(
+        "C:\\Program Files\\nodejs",
+        bridge.path.join(home, "AppData", "Roaming", "npm"),
+        bridge.path.join(home, ".volta", "bin")
+      );
+    }
+
+    const existingParts = String(env.PATH || env.Path || "").split(sep).filter(Boolean);
+    const seen = new Set();
+    const merged = [];
+    for (const dir of [...extraDirs, ...existingParts]) {
+      if (!dir || seen.has(dir)) continue;
+      seen.add(dir);
+      merged.push(dir);
+    }
+    env.PATH = merged.join(sep);
+    if (process.platform === "win32") env.Path = env.PATH;
+    return env;
+  }
+
+  resolveBinary(bridge, binName, env) {
+    const isWin = process.platform === "win32";
+    const names = isWin ? [`${binName}.cmd`, `${binName}.exe`, binName] : [binName];
+    const sep = isWin ? ";" : ":";
+    const dirs = String(env.PATH || "").split(sep).filter(Boolean);
+    for (const dir of dirs) {
+      for (const candidate of names) {
+        const full = bridge.path.join(dir, candidate);
+        try {
+          if (bridge.fs.existsSync(full)) return full;
+        } catch (e) {}
+      }
+    }
+    return isWin && binName === "npm" ? "npm.cmd" : binName;
+  }
+
+  async testNodeAndNpm() {
+    const bridge = this.getDesktopBridge();
+    if (!bridge || !bridge.cp) {
+      return { ok: false, error: this.t("buildDesktopOnlyNotice") };
+    }
+    const env = this.buildEnhancedEnv(bridge);
+    const nodeBin = this.resolveBinary(bridge, "node", env);
+    const npmBin = this.resolveBinary(bridge, "npm", env);
+
+    const runQuick = (bin, args) => new Promise((resolve, reject) => {
+      bridge.cp.execFile(bin, args, { env, timeout: 10000, shell: process.platform === "win32" }, (err, stdout, stderr) => {
+        if (err) reject(new Error(stderr ? stderr.trim() : err.message));
+        else resolve(String(stdout || "").trim());
+      });
+    });
+
+    try {
+      const [nodeVer, npmVer] = await Promise.all([
+        runQuick(nodeBin, ["-v"]),
+        runQuick(npmBin, ["-v"])
+      ]);
+      return { ok: true, nodeVer, npmVer, nodeBin, npmBin };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  async pickLocalFolderDialog() {
+    const bridge = this.getDesktopBridge();
+    if (!bridge) return null;
+    if (bridge.dialog && typeof bridge.dialog.showOpenDialog === "function") {
+      try {
+        const res = await bridge.dialog.showOpenDialog({
+          properties: ["openDirectory"]
+        });
+        if (res && !res.canceled && Array.isArray(res.filePaths) && res.filePaths[0]) {
+          return res.filePaths[0];
+        }
+        return null;
+      } catch (e) {
+        console.warn("[Nabz] Electron dialog failed:", e);
+      }
+    }
+    return null;
+  }
+
+  openLocalDirectoryInOS(dirPath) {
+    const bridge = this.getDesktopBridge();
+    if (!bridge || !bridge.shell || !dirPath) return;
+    const expanded = this.expandHomePath(bridge, dirPath);
+    if (bridge.fs.existsSync(expanded)) {
+      bridge.shell.openPath(expanded);
+    } else {
+      new Notice(this.t("sourceDirNotFoundOnDisk", expanded));
+    }
+  }
+
+  getLinkedSourceDir(pluginId) {
+    if (this.settings.customSourceDirs && this.settings.customSourceDirs[pluginId]) {
+      return this.settings.customSourceDirs[pluginId];
+    }
+    return "";
+  }
+
+  updateBuildState(patch) {
+    if (!this.lastBuildState) {
+      this.lastBuildState = {
+        status: "running",
+        projectName: "",
+        step: "",
+        logs: [],
+        sourceDir: "",
+        startedAt: Date.now(),
+        endedAt: null,
+        error: ""
+      };
+    }
+    Object.assign(this.lastBuildState, patch);
+    this.notifyBuildUI();
+  }
+
+  appendBuildLog(chunk) {
+    if (!this.lastBuildState) return;
+    const text = String(chunk || "");
+    if (!text) return;
+    this.lastBuildState.logs.push(text);
+    // Keep last 400 chunks so DOM stays fast
+    if (this.lastBuildState.logs.length > 400) {
+      this.lastBuildState.logs = this.lastBuildState.logs.slice(-350);
+    }
+    this.notifyBuildUI();
+  }
+
+  notifyBuildUI() {
+    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_NABZ);
+    for (const leaf of leaves) {
+      if (leaf.view && typeof leaf.view.syncBuildPanel === "function") {
+        leaf.view.syncBuildPanel();
+      }
+    }
+  }
+
+  cancelActiveBuild(silent = false) {
+    if (!this.activeBuild) return;
+    this.activeBuild.cancelled = true;
+    if (this.activeBuild.child) {
+      try {
+        this.activeBuild.child.kill("SIGTERM");
+        setTimeout(() => {
+          try {
+            if (this.activeBuild && this.activeBuild.child) {
+              this.activeBuild.child.kill("SIGKILL");
+            }
+          } catch (e) {}
+        }, 1200);
+      } catch (e) {}
+    }
+    if (!silent) {
+      this.updateBuildState({
+        status: "cancelled",
+        step: this.t("buildStatusCancelled"),
+        endedAt: Date.now()
+      });
+      new Notice(this.t("buildCancelledNotice"));
+    }
+    this.activeBuild = null;
+  }
+
+  runBuildCommand(bridge, cmd, args, cwd, env) {
+    return new Promise((resolve, reject) => {
+      if (this.activeBuild && this.activeBuild.cancelled) {
+        reject(new Error("CANCELLED"));
+        return;
+      }
+
+      this.appendBuildLog(`\n$ ${bridge.path.basename(cmd)} ${args.join(" ")}\n`);
+
+      let child;
+      try {
+        child = bridge.cp.spawn(cmd, args, {
+          cwd,
+          env,
+          shell: process.platform === "win32"
+        });
+      } catch (spawnErr) {
+        reject(spawnErr);
+        return;
+      }
+
+      if (this.activeBuild) {
+        this.activeBuild.child = child;
+      }
+
+      let stderrTail = "";
+
+      child.stdout.on("data", (buf) => {
+        this.appendBuildLog(buf.toString("utf8"));
+      });
+
+      child.stderr.on("data", (buf) => {
+        const s = buf.toString("utf8");
+        stderrTail = (stderrTail + s).slice(-1500);
+        this.appendBuildLog(s);
+      });
+
+      child.on("error", (err) => {
+        if (this.activeBuild) this.activeBuild.child = null;
+        if (err && err.code === "ENOENT") {
+          reject(new Error(this.t("buildNpmNotFound")));
+        } else {
+          reject(err);
+        }
+      });
+
+      child.on("close", (code) => {
+        if (this.activeBuild) this.activeBuild.child = null;
+        if (this.activeBuild && this.activeBuild.cancelled) {
+          reject(new Error("CANCELLED"));
+          return;
+        }
+        if (code === 0) {
+          resolve();
+        } else {
+          const hint = stderrTail.trim().split("\n").slice(-3).join(" | ");
+          reject(new Error(hint || `Process exited with code ${code}`));
+        }
+      });
+    });
+  }
+
+  writeZipTreeToDisk(bridge, destDir, entries) {
+    bridge.fs.mkdirSync(destDir, { recursive: true });
+    const resolvedRoot = bridge.path.resolve(destDir);
+    for (const entry of entries) {
+      const targetPath = bridge.path.resolve(destDir, entry.path);
+      if (!targetPath.startsWith(resolvedRoot + bridge.path.sep) && targetPath !== resolvedRoot) {
+        continue;
+      }
+      bridge.fs.mkdirSync(bridge.path.dirname(targetPath), { recursive: true });
+      bridge.fs.writeFileSync(targetPath, Buffer.from(entry.data));
+    }
+  }
+
+  async buildSourceDirectory(rawSourceDir, options = {}) {
+    const bridge = this.getDesktopBridge();
+    if (!bridge || !bridge.cp || !bridge.fs) {
+      new Notice(this.t("buildDesktopOnlyNotice"));
+      return null;
+    }
+
+    if (this.activeBuild) {
+      new Notice(this.t("buildAlreadyRunning"));
+      return null;
+    }
+
+    const sourceDir = this.expandHomePath(bridge, rawSourceDir);
+    if (!sourceDir || !bridge.fs.existsSync(sourceDir)) {
+      new Notice(this.t("sourceDirNotFoundOnDisk", sourceDir || rawSourceDir));
+      return null;
+    }
+
+    const pkgPath = bridge.path.join(sourceDir, "package.json");
+    if (!bridge.fs.existsSync(pkgPath)) {
+      new Notice(this.t("buildNoPackageJson"));
+      return null;
+    }
+
+    let pkgJson = {};
+    try {
+      pkgJson = JSON.parse(bridge.fs.readFileSync(pkgPath, "utf8"));
+    } catch (e) {
+      new Notice(this.t("buildFailedNotice", "Invalid package.json"));
+      return null;
+    }
+
+    let manifestName = pkgJson.name || bridge.path.basename(sourceDir);
+    const manifestPath = bridge.path.join(sourceDir, "manifest.json");
+    if (bridge.fs.existsSync(manifestPath)) {
+      try {
+        const m = JSON.parse(bridge.fs.readFileSync(manifestPath, "utf8"));
+        if (m && (m.name || m.id)) manifestName = m.name || m.id;
+      } catch (e) {}
+    }
+
+    const startedAt = Date.now();
+    this.activeBuild = { cancelled: false, child: null };
+    this.lastBuildState = {
+      status: "running",
+      projectName: manifestName,
+      step: this.t("buildStepNpmInstall"),
+      logs: [`[Nabz Builder] Source: ${sourceDir}\n`],
+      sourceDir,
+      startedAt,
+      endedAt: null,
+      error: ""
+    };
+    this.notifyBuildUI();
+
+    try {
+      const env = this.buildEnhancedEnv(bridge);
+      const npmBin = this.resolveBinary(bridge, "npm", env);
+
+      const nodeModulesPath = bridge.path.join(sourceDir, "node_modules");
+      const needInstall = options.forceInstall || !bridge.fs.existsSync(nodeModulesPath);
+
+      if (needInstall) {
+        this.updateBuildState({ step: this.t("buildStepNpmInstall") });
+        await this.runBuildCommand(bridge, npmBin, ["install", "--no-audit", "--no-fund"], sourceDir, env);
+      } else {
+        this.appendBuildLog("[Nabz Builder] node_modules exists — skipping npm install.\n");
+      }
+
+      const scripts = (pkgJson && pkgJson.scripts) || {};
+      if (this.settings.runTestsBeforeInstall && scripts.test) {
+        this.updateBuildState({ step: this.t("buildStepNpmTest") });
+        await this.runBuildCommand(bridge, npmBin, ["test"], sourceDir, env);
+      }
+
+      const buildScript = scripts.build ? "build" : (scripts.compile ? "compile" : null);
+      if (!buildScript) {
+        throw new Error("No \"build\" script found in package.json.");
+      }
+
+      this.updateBuildState({ step: this.t("buildStepNpmBuild") });
+      await this.runBuildCommand(bridge, npmBin, ["run", buildScript], sourceDir, env);
+
+      // Collect built artifacts
+      this.updateBuildState({ step: this.t("buildStepDeploying") });
+      const artifactNames = ["manifest.json", "main.js", "styles.css", "versions.json"];
+      const builtFiles = [];
+
+      // Check root first, then dist/ or build/ if main.js wasn't output to root
+      let outputDir = sourceDir;
+      if (!bridge.fs.existsSync(bridge.path.join(sourceDir, "main.js"))) {
+        for (const sub of ["dist", "build", "out"]) {
+          const cand = bridge.path.join(sourceDir, sub);
+          if (bridge.fs.existsSync(bridge.path.join(cand, "main.js"))) {
+            outputDir = cand;
+            break;
+          }
+        }
+      }
+
+      for (const fname of artifactNames) {
+        let fp = bridge.path.join(outputDir, fname);
+        if (!bridge.fs.existsSync(fp) && outputDir !== sourceDir) {
+          fp = bridge.path.join(sourceDir, fname);
+        }
+        if (bridge.fs.existsSync(fp)) {
+          const buf = bridge.fs.readFileSync(fp);
+          builtFiles.push({ name: fname, data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) });
+        }
+      }
+
+      const hasMain = builtFiles.some(f => f.name === "main.js");
+      const hasManifest = builtFiles.some(f => f.name === "manifest.json");
+      if (!hasMain || !hasManifest) {
+        throw new Error(this.t("buildMissingOutput"));
+      }
+
+      let builtManifest = null;
+      try {
+        const mEntry = builtFiles.find(f => f.name === "manifest.json");
+        builtManifest = JSON.parse(new TextDecoder("utf-8").decode(mEntry.data));
+      } catch (e) {}
+
+      const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      this.activeBuild = null;
+      this.updateBuildState({
+        status: "success",
+        step: this.t("buildStepDone"),
+        endedAt: Date.now()
+      });
+      new Notice(this.t("buildSuccessNotice", (builtManifest && builtManifest.name) || manifestName, elapsedSec));
+
+      return {
+        files: builtFiles,
+        manifest: builtManifest,
+        sourceDir
+      };
+    } catch (err) {
+      const wasCancelled = err && err.message === "CANCELLED";
+      this.activeBuild = null;
+      if (!wasCancelled) {
+        const msg = err && err.message ? err.message : String(err);
+        this.appendBuildLog(`\n[ERROR] ${msg}\n`);
+        this.updateBuildState({
+          status: "error",
+          step: this.t("buildStatusError"),
+          error: msg,
+          endedAt: Date.now()
+        });
+        new Notice(this.t("buildFailedNotice", msg));
+      }
+      return null;
+    }
+  }
+
+  async buildSourceZipEntries(analysis, zipFileName, options = {}) {
+    const bridge = this.getDesktopBridge();
+    if (!bridge || !bridge.fs) {
+      new Notice(this.t("buildDesktopOnlyNotice"));
+      return null;
+    }
+    if (this.activeBuild) {
+      new Notice(this.t("buildAlreadyRunning"));
+      return null;
+    }
+
+    const baseName = (analysis.manifestObj && analysis.manifestObj.id)
+      || (analysis.packageObj && analysis.packageObj.name)
+      || String(zipFileName || "plugin-source").replace(/\.zip$/i, "");
+    const safeSlug = String(baseName).replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "plugin-source";
+
+    const workRoot = this.settings.keepSourceAfterBuild
+      ? this.expandHomePath(bridge, this.settings.buildWorkDir || "~/Nabz-Builds")
+      : bridge.path.join(bridge.os.tmpdir(), "nabz-builds");
+
+    const projectDir = bridge.path.join(workRoot, safeSlug);
+
+    // Extract fresh source files while preserving existing node_modules if present!
+    this.lastBuildState = {
+      status: "running",
+      projectName: (analysis.manifestObj && analysis.manifestObj.name) || safeSlug,
+      step: this.t("buildStepExtracting"),
+      logs: [`[Nabz Builder] Extracting ${analysis.entries.length} files to ${projectDir}...\n`],
+      sourceDir: projectDir,
+      startedAt: Date.now(),
+      endedAt: null,
+      error: ""
+    };
+    this.notifyBuildUI();
+
+    try {
+      // Remove stale src/ if re-extracting over an existing build folder so deleted files don't linger
+      const oldSrcDir = bridge.path.join(projectDir, "src");
+      if (bridge.fs.existsSync(oldSrcDir)) {
+        bridge.fs.rmSync(oldSrcDir, { recursive: true, force: true });
+      }
+      this.writeZipTreeToDisk(bridge, projectDir, analysis.entries);
+    } catch (err) {
+      this.updateBuildState({
+        status: "error",
+        step: this.t("buildStatusError"),
+        error: err.message,
+        endedAt: Date.now()
+      });
+      new Notice(this.t("buildFailedNotice", err.message));
+      return null;
+    }
+
+    // Check if package.json exists; force install only if node_modules missing or package.json updated
+    const result = await this.buildSourceDirectory(projectDir, {
+      forceInstall: !!options.forceInstall
+    });
+
+    if (result && result.manifest && result.manifest.id && this.settings.keepSourceAfterBuild) {
+      this.settings.customSourceDirs[result.manifest.id] = projectDir;
+      await this.saveSettings();
+    } else if (!this.settings.keepSourceAfterBuild) {
+      try {
+        bridge.fs.rmSync(projectDir, { recursive: true, force: true });
+      } catch (e) {}
+    }
+
+    return result;
+  }
+
   // --- Core Developer Actions ---
 
   async reloadPlugin(pluginId) {
@@ -2652,7 +3473,9 @@ class DevHubSidebarView extends ItemView {
 
     this.installStagedFiles = new Map();
     this.installGhUrl = "";
+    this.installLocalDir = "";
     this.isInstallingFromGh = false;
+    this.buildPanelContainer = null;
 
     this.pendingRename = null;
     this.pendingMismatch = null;
@@ -2771,6 +3594,88 @@ class DevHubSidebarView extends ItemView {
     });
 
     return { card, header, body };
+  }
+
+
+  syncBuildPanel() {
+    if (this.buildPanelContainer && this.buildPanelContainer.isConnected) {
+      this.renderBuildStatusCard(this.buildPanelContainer);
+    } else if (this.contentEl && this.contentEl.isConnected) {
+      this.render();
+    }
+  }
+
+  renderBuildStatusCard(slotEl) {
+    slotEl.empty();
+    const state = this.plugin.lastBuildState;
+    if (!state) return;
+
+    const t = (k, ...a) => this.plugin.t(k, ...a);
+    const card = slotEl.createDiv({ cls: `pdh-card pdh-build-card is-${state.status}` });
+
+    const top = card.createDiv({ cls: "pdh-build-head" });
+    const titleWrap = top.createDiv({ cls: "pdh-build-title-wrap" });
+    const statusText = state.status === "running"
+      ? t("buildStatusRunning")
+      : state.status === "success"
+        ? t("buildStatusSuccess")
+        : state.status === "cancelled"
+          ? t("buildStatusCancelled")
+          : t("buildStatusError");
+
+    titleWrap.createSpan({ cls: `pdh-build-pill is-${state.status}`, text: statusText });
+    titleWrap.createSpan({ cls: "pdh-build-name", text: state.projectName || "Plugin" });
+
+    const topBtns = top.createDiv({ cls: "pdh-build-actions" });
+
+    if (state.status === "running") {
+      const cancelBtn = topBtns.createEl("button", {
+        cls: "pdh-btn-sm is-danger-subtle",
+        text: t("buildBtnCancel")
+      });
+      cancelBtn.addEventListener("click", () => {
+        this.plugin.cancelActiveBuild(false);
+      });
+    } else {
+      if (state.sourceDir && this.plugin.settings.keepSourceAfterBuild) {
+        const openSrcBtn = topBtns.createEl("button", {
+          cls: "pdh-btn-sm",
+          text: t("buildBtnOpenSrc")
+        });
+        openSrcBtn.addEventListener("click", () => {
+          this.plugin.openLocalDirectoryInOS(state.sourceDir);
+        });
+      }
+
+      const copyBtn = topBtns.createEl("button", {
+        cls: "pdh-btn-sm",
+        text: t("buildBtnCopyLog")
+      });
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(state.logs.join(""));
+          new Notice(t("buildLogCopied"));
+        } catch (e) {}
+      });
+
+      const closeBtn = topBtns.createEl("button", {
+        cls: "pdh-btn-sm",
+        text: "✕"
+      });
+      closeBtn.setAttr("aria-label", t("buildBtnDismiss"));
+      closeBtn.addEventListener("click", () => {
+        this.plugin.lastBuildState = null;
+        slotEl.empty();
+      });
+    }
+
+    card.createDiv({ cls: "pdh-build-step", text: state.step });
+
+    const logEl = card.createEl("pre", {
+      cls: "pdh-build-log",
+      text: state.logs.join("")
+    });
+    logEl.scrollTop = logEl.scrollHeight;
   }
 
   async render() {
@@ -2914,6 +3819,9 @@ class DevHubSidebarView extends ItemView {
     const isVersionDirty = draftStr !== manifest.version;
     const isEnabled = this.plugin.isPluginEnabled(activeId);
     const isSelf = activeId === this.plugin.manifest.id;
+
+    this.buildPanelContainer = contentEl.createDiv({ cls: "pdh-build-slot" });
+    this.renderBuildStatusCard(this.buildPanelContainer);
 
     if (this.pendingMismatch && this.pendingMismatch.targetPluginId === activeId) {
       this.renderMismatchWarningCard(contentEl);
@@ -3061,6 +3969,48 @@ class DevHubSidebarView extends ItemView {
       addFileBtn("folder-open", t("btnFolder"), t("openFolderTooltip"), () => {
         this.plugin.openPluginFolderInOS(activeId);
       });
+
+      const linkedSrc = this.plugin.getLinkedSourceDir(activeId);
+      if (linkedSrc) {
+        const buildBtn = addFileBtn("hammer", t("btnBuildFromSource"), `${t("btnBuildFromSourceTooltip")}
+(${linkedSrc})`, async () => {
+          const result = await this.plugin.buildSourceDirectory(linkedSrc, { forceInstall: false });
+          if (!result) return;
+          const filesToWrite = result.files.map(f => ({ targetName: f.name, data: f.data }));
+          const mismatch = this.plugin.detectIncomingPluginMismatch(activeId, filesToWrite);
+          if (mismatch) {
+            this.pendingMismatch = {
+              targetPluginId: activeId,
+              filesToWrite,
+              backupLabel: "pre-build",
+              info: mismatch
+            };
+            await this.render();
+            return;
+          }
+          this.draftPluginId = null;
+          await this.plugin.commitFilesToPlugin(activeId, filesToWrite, "pre-build");
+        });
+        buildBtn.addClass("is-accent-qo");
+
+        addFileBtn("folder-code", t("btnOpenSourceDir"), linkedSrc, () => {
+          this.plugin.openLocalDirectoryInOS(linkedSrc);
+        });
+      } else {
+        addFileBtn("folder-plus", t("btnLinkSourceDir"), t("btnBuildFromSourceTooltip"), async () => {
+          const picked = await this.plugin.pickLocalFolderDialog();
+          if (picked) {
+            this.plugin.settings.customSourceDirs[activeId] = picked;
+            await this.plugin.saveSettings();
+            new Notice(t("sourceDirLinkedNotice", picked));
+            await this.render();
+          } else {
+            this.installLocalDir = "";
+            this.subView = "install";
+            await this.render();
+          }
+        });
+      }
     }
 
     // --- Section 2: GitHub Repo, Auto Releases & Parity ---
@@ -3865,6 +4815,58 @@ class DevHubSidebarView extends ItemView {
       }
     });
 
+    this.buildPanelContainer = container.createDiv({ cls: "pdh-build-slot" });
+    this.renderBuildStatusCard(this.buildPanelContainer);
+
+    if (!Platform.isMobile) {
+      const localSrcBox = container.createDiv({ cls: "pdh-card pdh-install-gh-box" });
+      localSrcBox.createDiv({ cls: "pdh-section-title", text: t("installLocalSrcTitle") });
+      const localRow = localSrcBox.createDiv({ cls: "pdh-repo-row" });
+      const localInput = localRow.createEl("input", {
+        type: "text",
+        cls: "pdh-input-ltr",
+        placeholder: t("installLocalSrcPlaceholder"),
+        value: this.installLocalDir
+      });
+      localInput.addEventListener("input", () => {
+        this.installLocalDir = localInput.value;
+      });
+
+      const browseBtn = localRow.createEl("button", {
+        cls: "pdh-btn-sm",
+        text: t("installLocalSrcBrowse")
+      });
+      browseBtn.addEventListener("click", async () => {
+        const picked = await this.plugin.pickLocalFolderDialog();
+        if (picked) {
+          this.installLocalDir = picked;
+          localInput.value = picked;
+        }
+      });
+
+      const localBuildBtn = localRow.createEl("button", {
+        cls: "mod-cta",
+        text: t("installLocalSrcBtn")
+      });
+      localBuildBtn.addEventListener("click", async () => {
+        const dirPath = this.installLocalDir.trim();
+        if (!dirPath) return;
+        const built = await this.plugin.buildSourceDirectory(dirPath, { forceInstall: false });
+        if (built && built.files.length > 0) {
+          const installedId = await this.plugin.installNewPluginFromFiles(built.files);
+          if (installedId) {
+            this.plugin.settings.customSourceDirs[installedId] = built.sourceDir;
+            await this.plugin.saveSettings();
+            this.installStagedFiles.clear();
+            this.subView = null;
+            this.draftPluginId = null;
+            await this.render();
+            this.autoCheckGitHubIfNeeded();
+          }
+        }
+      });
+    }
+
     container.createDiv({ cls: "pdh-install-divider", text: t("installOrDivider") });
 
     if (this.pendingRename) {
@@ -3875,7 +4877,7 @@ class DevHubSidebarView extends ItemView {
     const iconEl = zone.createDiv({ cls: "pdh-drop-icon" });
     setIcon(iconEl, "package-plus");
     zone.createDiv({ cls: "pdh-drop-title", text: t("installDropTitle") });
-    zone.createDiv({ cls: "pdh-drop-sub", text: t("installDropSub") });
+    zone.createDiv({ cls: "pdh-drop-sub", text: Platform.isMobile ? t("installDropSub") : t("installDropSubBuilder") });
 
     const fileInput = zone.createEl("input", {
       type: "file",
@@ -3920,9 +4922,25 @@ class DevHubSidebarView extends ItemView {
         try {
           const ab = await file.arrayBuffer();
           if (file.name.toLowerCase().endsWith(".zip")) {
-            const extracted = await extractZipBuffer(ab);
-            for (const ef of extracted) {
-              this.installStagedFiles.set(ef.name, ef.data);
+            const treeEntries = await extractZipTreeBuffer(ab);
+            const analysis = analyzeZipTreeEntries(treeEntries);
+            if (analysis.isSourceProject && this.plugin.settings.autoBuildSourceZip) {
+              if (Platform.isMobile) {
+                new Notice(t("buildDesktopOnlyNotice"));
+                continue;
+              }
+              const projName = (analysis.manifestObj && analysis.manifestObj.name) || file.name;
+              new Notice(t("buildDetectedNotice", projName));
+              const built = await this.plugin.buildSourceZipEntries(analysis, file.name);
+              if (built && built.files.length > 0) {
+                for (const bf of built.files) {
+                  this.installStagedFiles.set(bf.name, bf.data);
+                }
+              }
+            } else {
+              for (const ef of analysis.rootFiles) {
+                this.installStagedFiles.set(ef.name, ef.data);
+              }
             }
           } else {
             let targetName = file.name;
@@ -4400,7 +5418,7 @@ class DevHubSidebarView extends ItemView {
     const iconEl = zone.createDiv({ cls: "pdh-drop-icon" });
     setIcon(iconEl, "upload-cloud");
     zone.createDiv({ cls: "pdh-drop-title", text: t("dropTitle") });
-    zone.createDiv({ cls: "pdh-drop-sub", text: t("dropSub") });
+    zone.createDiv({ cls: "pdh-drop-sub", text: Platform.isMobile ? t("dropSub") : t("dropSubBuilder") });
 
     const fileInput = zone.createEl("input", {
       type: "file",
@@ -4419,8 +5437,22 @@ class DevHubSidebarView extends ItemView {
         try {
           const ab = await file.arrayBuffer();
           if (file.name.toLowerCase().endsWith(".zip")) {
-            const extracted = await extractZipBuffer(ab);
-            incomingFiles.push(...extracted);
+            const treeEntries = await extractZipTreeBuffer(ab);
+            const analysis = analyzeZipTreeEntries(treeEntries);
+            if (analysis.isSourceProject && this.plugin.settings.autoBuildSourceZip) {
+              if (Platform.isMobile) {
+                new Notice(t("buildDesktopOnlyNotice"));
+                continue;
+              }
+              const projName = (analysis.manifestObj && analysis.manifestObj.name) || file.name;
+              new Notice(t("buildDetectedNotice", projName));
+              const built = await this.plugin.buildSourceZipEntries(analysis, file.name);
+              if (built && built.files.length > 0) {
+                incomingFiles.push(...built.files);
+              }
+            } else {
+              incomingFiles.push(...analysis.rootFiles);
+            }
           } else {
             incomingFiles.push({ name: file.name, data: new Uint8Array(ab) });
           }
@@ -4798,6 +5830,78 @@ class DevHubSettingTab extends PluginSettingTab {
       .onClick(async () => {
         await this.plugin.clearAllBackups();
       }));
+
+
+    // --- Section: Source Project Builder (Desktop) ---
+    if (!Platform.isMobile) {
+      containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secBuilderSettings") });
+
+      new Setting(containerEl)
+        .setName(t("setAutoBuildZipName"))
+        .setDesc(t("setAutoBuildZipDesc"))
+        .addToggle(toggle => toggle
+          .setValue(this.plugin.settings.autoBuildSourceZip !== false)
+          .onChange(async (value) => {
+            this.plugin.settings.autoBuildSourceZip = value;
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName(t("setBuildWorkDirName"))
+        .setDesc(t("setBuildWorkDirDesc"))
+        .addText(text => text
+          .setPlaceholder("~/Nabz-Builds")
+          .setValue(this.plugin.settings.buildWorkDir || "~/Nabz-Builds")
+          .onChange(async (value) => {
+            this.plugin.settings.buildWorkDir = value.trim() || "~/Nabz-Builds";
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName(t("setKeepSourceName"))
+        .setDesc(t("setKeepSourceDesc"))
+        .addToggle(toggle => toggle
+          .setValue(this.plugin.settings.keepSourceAfterBuild !== false)
+          .onChange(async (value) => {
+            this.plugin.settings.keepSourceAfterBuild = value;
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName(t("setRunTestsName"))
+        .setDesc(t("setRunTestsDesc"))
+        .addToggle(toggle => toggle
+          .setValue(!!this.plugin.settings.runTestsBeforeInstall)
+          .onChange(async (value) => {
+            this.plugin.settings.runTestsBeforeInstall = value;
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName(t("setCustomNodePathName"))
+        .setDesc(t("setCustomNodePathDesc"))
+        .addText(text => text
+          .setPlaceholder("/opt/homebrew/bin")
+          .setValue(this.plugin.settings.customNodeBinPath || "")
+          .onChange(async (value) => {
+            this.plugin.settings.customNodeBinPath = value.trim();
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName(t("setTestNodeName"))
+        .setDesc(t("setTestNodeDesc"))
+        .addButton(btn => btn
+          .setButtonText(t("btnTestNode"))
+          .onClick(async () => {
+            const res = await this.plugin.testNodeAndNpm();
+            if (res.ok) {
+              new Notice(t("nodeCheckSuccess", res.nodeVer, res.npmVer));
+            } else {
+              new Notice(t("nodeCheckFailed", res.error));
+            }
+          }));
+    }
 
     // --- Section: Release Export ---
     containerEl.createEl("h3", { cls: "pdh-settings-heading", text: t("secExport") });

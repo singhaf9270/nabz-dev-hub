@@ -1708,3 +1708,118 @@ button.is-danger-subtle {
 .pdh-is-mobile .pdh-pin-item {
   padding: 9px 10px;
 }
+/* ======================================================
+   Source Project Builder & Live Build Log
+   ====================================================== */
+.pdh-build-slot:empty {
+  display: none;
+}
+
+.pdh-build-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-width: 1.5px;
+}
+
+.pdh-build-card.is-running {
+  border-color: var(--interactive-accent);
+}
+
+.pdh-build-card.is-success {
+  border-color: rgba(46, 160, 67, 0.55);
+}
+
+.pdh-build-card.is-error {
+  border-color: rgba(248, 81, 73, 0.6);
+}
+
+.pdh-build-card.is-cancelled {
+  border-color: rgba(210, 153, 34, 0.55);
+}
+
+.pdh-build-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pdh-build-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pdh-build-pill {
+  font-size: 0.72em;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.pdh-build-pill.is-running {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.pdh-build-pill.is-success {
+  background: rgba(46, 160, 67, 0.16);
+  color: var(--color-green);
+}
+
+.pdh-build-pill.is-error {
+  background: rgba(248, 81, 73, 0.16);
+  color: var(--text-error);
+}
+
+.pdh-build-pill.is-cancelled {
+  background: rgba(210, 153, 34, 0.2);
+  color: var(--color-orange);
+}
+
+.pdh-build-name {
+  font-weight: 700;
+  font-size: 0.84em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdh-build-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pdh-build-step {
+  font-size: 0.78em;
+  color: var(--text-muted);
+}
+
+.pdh-build-log {
+  margin: 0;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  font-family: var(--font-monospace);
+  font-size: 0.73em;
+  line-height: 1.45;
+  direction: ltr;
+  text-align: left;
+  max-height: 185px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.pdh-qo-btn.is-accent-qo {
+  border-color: var(--interactive-accent);
+  color: var(--text-accent);
+}
