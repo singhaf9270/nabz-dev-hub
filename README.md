@@ -356,7 +356,7 @@ If the status bar is enabled, it displays the active plugin name and version. Cl
 
 - **Platform:** desktop and mobile plugin-management workflows; source-project building is desktop-only.
 
-- **Minimum application version:** 1.4.0.
+- **Minimum application version:** 1.5.0.
 - **Network:** GitHub version checks require an internet connection.
 - **Local access:** file replacement, backups, restore, and export operate on local plugin folders.
 - Nabz does not automatically install GitHub updates or publish releases.
